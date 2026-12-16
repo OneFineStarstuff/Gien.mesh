@@ -1,0 +1,308 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --gien-bg-canvas: #030712;
+  --gien-bg-surface: #0b0f19;
+  --gien-bg-elevated: #111827;
+  --gien-border-subtle: rgba(55, 65, 81, 0.5);
+  --gien-text-primary: #f3f4f6;
+  --gien-text-muted: #9ca3af;
+  --gien-accent: #6366f1;
+}
+
+html.light-theme {
+  --gien-bg-canvas: #f3f4f6;
+  --gien-bg-surface: #ffffff;
+  --gien-bg-elevated: #f9fafb;
+  --gien-border-subtle: rgba(209, 213, 219, 0.9);
+  --gien-text-primary: #111827;
+  --gien-text-muted: #4b5563;
+  --gien-accent: #4338ca;
+}
+
+@layer base {
+  * {
+    border-color: var(--gien-border-subtle);
+  }
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--gien-bg-canvas);
+    color: var(--gien-text-primary);
+    overflow-x: hidden;
+  }
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+}
+
+.gien-surface {
+  background-color: var(--gien-bg-surface);
+  color: var(--gien-text-primary);
+  border-color: var(--gien-border-subtle);
+}
+
+.gien-elevated {
+  background-color: var(--gien-bg-elevated);
+  color: var(--gien-text-primary);
+  border-color: var(--gien-border-subtle);
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0b0f19;
+}
+::-webkit-scrollbar-thumb {
+  background: #1f2937;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #374151;
+}
+
+/* Print styles for regulator submission packages and full-view PDF dossier export */
+@media print {
+  html,
+  body,
+  #root,
+  .print-root-unlock,
+  .print-main-unlock {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    display: block !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  aside, header, nav, .no-print, button {
+    display: none !important;
+  }
+  main, .print-container {
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    background: #ffffff !important;
+  }
+  main .bg-gray-950,
+  main .bg-gray-900,
+  main .bg-gray-900\/90,
+  main .bg-gray-900\/70,
+  main .bg-gray-900\/60,
+  main .bg-black,
+  main .bg-black\/70,
+  main .bg-black\/60,
+  main .bg-black\/40 {
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    border-color: #d1d5db !important;
+  }
+  main :not(.print-watermark):not(.print-watermark *):not(svg):not(svg *) {
+    color: #111827 !important;
+  }
+  main .text-emerald-400,
+  main .text-emerald-300 {
+    color: #065f46 !important;
+  }
+  main .text-amber-400,
+  main .text-amber-300 {
+    color: #92400e !important;
+  }
+  main .text-red-400,
+  main .text-red-300 {
+    color: #991b1b !important;
+  }
+  main .text-indigo-400,
+  main .text-indigo-300,
+  main .text-cyan-400,
+  main .text-cyan-300 {
+    color: #1e3a8a !important;
+  }
+  .print-document {
+    color: #111827 !important;
+    background: #ffffff !important;
+    border: 1px solid #d1d5db !important;
+    box-shadow: none !important;
+    position: relative !important;
+  }
+  .print-document *:not(.print-watermark):not(.print-watermark *):not(svg):not(svg *) {
+    color: #111827 !important;
+  }
+  .print-watermark,
+  .print-watermark * {
+    color: #4338ca !important;
+    border-color: rgba(67, 56, 202, 0.35) !important;
+  }
+  .compliance-matrix-scroll-container {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .compliance-matrix-table {
+    width: 100% !important;
+    font-size: 7.5pt !important;
+    border-collapse: collapse !important;
+  }
+  .compliance-matrix-table th,
+  .compliance-matrix-table td {
+    position: static !important;
+    padding: 4px 5px !important;
+    border: 1px solid #d1d5db !important;
+    background: #ffffff !important;
+  }
+  .compliance-matrix-table tr {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+  .compliance-matrix-table thead {
+    display: table-header-group !important;
+  }
+}
+
+/* Light theme surface adaptation when Light or System-Light is selected */
+html.light-theme body {
+  background-color: #f3f4f6;
+  color: #111827;
+}
+
+html.light-theme .from-gray-950,
+html.light-theme .from-gray-900,
+html.light-theme .via-gray-900\/50,
+html.light-theme .to-gray-950 {
+  background-image: none !important;
+  background-color: #ffffff !important;
+}
+
+html.light-theme .bg-gray-950,
+html.light-theme .bg-gray-950\/80,
+html.light-theme .bg-gray-950\/60,
+html.light-theme .bg-gray-950\/90,
+html.light-theme .bg-gray-950\/40 {
+  background-color: #ffffff !important;
+  color: #111827 !important;
+}
+
+html.light-theme .bg-gray-900,
+html.light-theme .bg-gray-900\/90,
+html.light-theme .bg-gray-900\/80,
+html.light-theme .bg-gray-900\/70,
+html.light-theme .bg-gray-900\/60,
+html.light-theme .bg-gray-900\/50,
+html.light-theme .bg-gray-900\/40,
+html.light-theme .bg-gray-900\/30,
+html.light-theme .bg-gray-800 {
+  background-color: #f9fafb !important;
+  color: #111827 !important;
+}
+
+html.light-theme .bg-black,
+html.light-theme .bg-black\/60,
+html.light-theme .bg-black\/40 {
+  background-color: #f3f4f6 !important;
+  color: #111827 !important;
+}
+
+html.light-theme .bg-purple-950\/20,
+html.light-theme .bg-purple-950\/30 {
+  background-color: #f3e8ff !important;
+}
+
+html.light-theme .bg-amber-950\/20,
+html.light-theme .bg-amber-950\/30 {
+  background-color: #fef3c7 !important;
+}
+
+html.light-theme .bg-red-950\/40,
+html.light-theme .bg-red-950\/20 {
+  background-color: #fee2e2 !important;
+}
+
+html.light-theme .bg-emerald-950\/25,
+html.light-theme .bg-emerald-950\/20 {
+  background-color: #d1fae5 !important;
+}
+
+html.light-theme .bg-cyan-950\/10,
+html.light-theme .bg-cyan-950\/20 {
+  background-color: #ecfeff !important;
+}
+
+html.light-theme .border-gray-800,
+html.light-theme .border-gray-800\/80,
+html.light-theme .border-gray-700 {
+  border-color: #d1d5db !important;
+}
+
+html.light-theme .text-white,
+html.light-theme .text-gray-100 {
+  color: #111827 !important;
+}
+
+html.light-theme .text-gray-200,
+html.light-theme .text-gray-300 {
+  color: #1f2937 !important;
+}
+
+html.light-theme .text-gray-400,
+html.light-theme .text-gray-500 {
+  color: #4b5563 !important;
+}
+
+html.light-theme .text-purple-200,
+html.light-theme .text-purple-300,
+html.light-theme .text-purple-400 {
+  color: #6d28d9 !important;
+}
+
+html.light-theme .text-amber-200,
+html.light-theme .text-amber-300,
+html.light-theme .text-amber-400 {
+  color: #92400e !important;
+}
+
+html.light-theme .text-red-200,
+html.light-theme .text-red-300,
+html.light-theme .text-red-400 {
+  color: #991b1b !important;
+}
+
+html.light-theme .text-cyan-200,
+html.light-theme .text-cyan-300,
+html.light-theme .text-cyan-400 {
+  color: #0e7490 !important;
+}
+
+html.light-theme .text-emerald-200,
+html.light-theme .text-emerald-300,
+html.light-theme .text-emerald-400 {
+  color: #065f46 !important;
+}
+
+html.light-theme .text-indigo-200,
+html.light-theme .text-indigo-300,
+html.light-theme .text-indigo-400 {
+  color: #3730a3 !important;
+}
+
+/* Keep primary action button and badge text crisp white in light mode */
+html.light-theme .bg-indigo-600,
+html.light-theme .bg-purple-600,
+html.light-theme .bg-emerald-600,
+html.light-theme .bg-red-600,
+html.light-theme .bg-amber-600 {
+  color: #ffffff !important;
+}
+
+html.light-theme .bg-indigo-600 *,
+html.light-theme .bg-purple-600 *,
+html.light-theme .bg-emerald-600 *,
+html.light-theme .bg-red-600 * {
+  color: #ffffff !important;
+}
+
+

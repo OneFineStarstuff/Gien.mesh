@@ -1,0 +1,962 @@
+import React, { useState, useEffect } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useGovernance } from '../../context/GovernanceContext.tsx';
+import { Role } from '../../types/index.ts';
+import { probeFirestoreEndpoint, isFirestoreNetworkPaused } from '../../firebase.ts';
+import { 
+  LayoutDashboard, 
+  Activity, 
+  ShieldCheck, 
+  Cpu, 
+  Lock, 
+  Binary, 
+  GitBranch, 
+  Scale, 
+  FileText, 
+  Infinity as InfinityIcon, 
+  AlertTriangle, 
+  Volume2, 
+  VolumeX, 
+  Search, 
+  Sliders, 
+  ShieldAlert, 
+  CheckCircle2, 
+  ChevronRight, 
+  Menu, 
+  X,
+  Server,
+  Zap,
+  Command,
+  Bell,
+  AlertOctagon,
+  Radar,
+  FlaskConical,
+  Sparkles,
+  UserCheck,
+  Sun,
+  Moon,
+  Monitor,
+  ShieldOff,
+  UserCog,
+  Radio,
+  Keyboard,
+  Printer,
+  Download,
+  ScrollText
+} from 'lucide-react';
+import { GlobalGovSearch } from '../common/GlobalGovSearch.tsx';
+import { GlobalRiskIndexTooltipOverlay } from '../common/GlobalRiskIndexTooltip.tsx';
+import { StakeholderPersona } from '../common/StakeholderPersona.tsx';
+import { SystemicRiskAlertToasts } from '../common/SystemicRiskAlertToasts.tsx';
+import { StakeholderProfileModal } from '../common/StakeholderProfileModal.tsx';
+import { AlertHistoryDrawer } from '../common/AlertHistoryDrawer.tsx';
+import { NotificationHistory } from '../dashboard/NotificationHistory.tsx';
+import { VoiceCommandIndicator } from '../common/VoiceCommandIndicator.tsx';
+import { EmergencyStopModal } from '../common/EmergencyStopModal.tsx';
+import { VoiceCommandReferenceModal } from '../common/VoiceCommandReferenceModal.tsx';
+import { AppWalkthrough } from '../common/AppWalkthrough.tsx';
+import { PersonaModal } from '../common/PersonaModal.tsx';
+import { UserProfileSettings } from '../common/UserProfileSettings.tsx';
+import { RealTimeNotificationService } from '../common/RealTimeNotificationService.tsx';
+import { AppShellRiskTickerBar } from '../common/AppShellRiskTickerBar.tsx';
+import { GlobalThresholdAlertBanner } from '../common/GlobalThresholdAlertBanner.tsx';
+import { ExportNotificationToast } from '../common/ExportNotificationToast.tsx';
+import { ExportDataModal } from '../common/ExportDataModal.tsx';
+import { ScannerAlertToast } from '../compliance/ScannerAlertToast.tsx';
+import { useVoiceCommands } from '../../hooks/useVoiceCommands.ts';
+import { CLEARANCE_LABELS, ROLES_CONFIG, canAccessRoute } from '../../utils/rbac.ts';
+import { computeNavHealthMap } from '../../utils/navHealthStatus.ts';
+import { NavHealthDot } from './NavHealthDot.tsx';
+
+interface AppShellProps {
+  children: React.ReactNode;
+}
+
+export const AppShell: React.FC<AppShellProps> = ({ children }) => {
+  const { 
+    state, 
+    setRole, 
+    toggleComputeMode, 
+    toggleKillSwitch, 
+    dismissAlert, 
+    isSpeaking, 
+    startVoiceBriefing, 
+    stopVoiceBriefing,
+    setCommandPaletteOpen,
+    setProfileModalOpen,
+    alertHistory,
+    setAlertHistoryDrawerOpen,
+    notificationHistoryOpen,
+    setNotificationHistoryOpen,
+    simulationMode,
+    toggleSimulationMode,
+    setWalkthroughOpen,
+    theme,
+    resolvedTheme,
+    setTheme,
+    setUserProfileSettingsOpen,
+    validateModuleAccess,
+    isPollingEnabled,
+    togglePolling,
+    isPollingFetching,
+    lastPollTimestamp,
+    hotkeyConfig,
+    setHotkeyModalOpen,
+    triggerExportToast,
+    personaMetadata,
+    setExportDataModalOpen,
+    liveRiskIndices,
+    liveAgents,
+    scannerAlerts,
+    regulatoryAuditLog,
+    pqcLedgerTelemetry,
+    safeguardMode,
+    safeguardEngagedAt,
+    safeguardTriggerSource,
+    safeguardReason,
+    engageSafeguardMode,
+    disarmSafeguardMode,
+  } = useGovernance();
+
+  const [emergencyStopOpen, setEmergencyStopOpen] = useState(false);
+  const [personaModalOpen, setPersonaModalOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [connectivityState, setConnectivityState] = useState<'LIVE' | 'SIMULATED' | 'OFFLINE'>(() => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'OFFLINE';
+    return isFirestoreNetworkPaused() ? 'SIMULATED' : 'LIVE';
+  });
+
+  useEffect(() => {
+    let active = true;
+    const evaluateConnectivity = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        if (active) setConnectivityState('OFFLINE');
+        return;
+      }
+      if (isFirestoreNetworkPaused()) {
+        if (active) setConnectivityState('SIMULATED');
+        return;
+      }
+      const reachable = await probeFirestoreEndpoint(2500).catch(() => false);
+      if (active) {
+        setConnectivityState(reachable ? 'LIVE' : 'SIMULATED');
+      }
+    };
+
+    void evaluateConnectivity();
+    const handleOnline = () => void evaluateConnectivity();
+    const handleOffline = () => {
+      if (active) setConnectivityState('OFFLINE');
+    };
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        void evaluateConnectivity();
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+    const interval = window.setInterval(evaluateConnectivity, 30000);
+    return () => {
+      active = false;
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+      window.clearInterval(interval);
+    };
+  }, []);
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  // Voice commands integration
+  const voice = useVoiceCommands();
+
+  const activeAlertsCount = alertHistory.filter(a => a.status === 'ACTIVE').length;
+
+  const navHealthMap = React.useMemo(
+    () =>
+      computeNavHealthMap({
+        liveRiskIndices,
+        liveAgents,
+        alertHistory,
+        scannerAlerts,
+        regulatoryAuditLog,
+        pqcLedgerTelemetry,
+        globalAlerts: state.globalAlerts,
+      }),
+    [
+      liveRiskIndices,
+      liveAgents,
+      alertHistory,
+      scannerAlerts,
+      regulatoryAuditLog,
+      pqcLedgerTelemetry,
+      state.globalAlerts,
+    ]
+  );
+
+  const navItems = [
+    { path: '/dashboard', label: 'Daily Brief', icon: LayoutDashboard, badge: '24h' },
+    { path: '/risk-indices', label: 'Risk Indices', icon: Activity, badge: 'Realtime' },
+    { path: '/compliance', label: 'Compliance Matrix', icon: ShieldCheck, badge: '20 Regs' },
+    { path: '/compliance-scanner', label: 'Compliance Scanner', icon: Radar, badge: 'OSCAL 1.1.2' },
+    { path: '/governance-stacks', label: 'Governance Stacks', icon: Cpu },
+    { path: '/cryptographic-integrity', label: 'Crypto Integrity', icon: Lock, badge: 'PQC' },
+    { path: '/audit-logs', label: 'Audit Logs', icon: ScrollText, badge: 'WORM' },
+    { path: '/digital-twin', label: 'Digital Twin', icon: Binary, badge: 'Panels 13–15' },
+    { path: '/scenario-planner', label: 'Scenario Simulator', icon: GitBranch, badge: 'CFE-1.0' },
+    { path: '/constitutional', label: 'Constitutional', icon: Scale, badge: 'CI-001–24' },
+    { path: '/submission-packages', label: 'Submission Builder', icon: FileText, badge: 'SGR-028' },
+    { path: '/long-horizon', label: 'Long Horizon', icon: InfinityIcon, badge: 'Ω-GAR' },
+  ];
+
+  const rolesList: { id: Role; label: string; desc: string }[] = [
+    { id: 'REGULATOR', label: 'Regulator / Authority', desc: 'SGR-028 statutory compliance & oversight' },
+    { id: 'ENGINEER', label: 'Governance Engineer', desc: 'OSCAL validation, TEE quotes & zkML health' },
+    { id: 'EXECUTIVE', label: 'Executive Leadership & Board', desc: 'Systemic risk scores & capital solvency' },
+    { id: 'RESEARCHER', label: 'Educational & Research Stakeholder', desc: 'Curriculum walkthroughs, formal proofs & scenario simulations' },
+    { id: 'FINANCIAL_INSTITUTION', label: 'Financial Institution (G-SIFI)', desc: 'Model risk (SR 11-7) & TEE enclaves' },
+  ];
+
+  const visibleNavItems = navItems.filter(item => canAccessRoute(state.role, item.path));
+  const accessCheck = validateModuleAccess(location.pathname);
+  const routeAllowed = accessCheck.allowed;
+
+  // Derive page title for breadcrumb
+  const currentNav = navItems.find(item => item.path === location.pathname);
+  const pageTitle = currentNav?.label || 'Supervisory Brief';
+  const activeClearance = personaMetadata[state.role]?.clearanceLevel || 'UNRESTRICTED_SUPERVISORY';
+
+  const handleHeaderPdfExport = () => {
+    const safeTitle = pageTitle.replace(/[^a-zA-Z0-9]+/g, '-');
+    triggerExportToast(
+      `${pageTitle} PDF Dossier`,
+      'PDF',
+      `GIEN-${safeTitle}-${new Date().toISOString().slice(0, 10)}.pdf`
+    );
+    window.print();
+  };
+
+  return (
+    <div className="print-root-unlock flex h-screen bg-gray-950 text-gray-100 font-sans overflow-hidden">
+      {/* Sidebar Desktop */}
+      <aside className="hidden lg:flex w-[292px] bg-gray-950 border-r border-gray-800/80 flex-col justify-between shrink-0 z-20">
+        <div>
+          {/* Brand header */}
+          <div className="p-4 border-b border-gray-800/80 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-600 to-cyan-500 flex items-center justify-center font-bold text-white shadow-lg shadow-indigo-500/20 font-mono text-base">
+                Ω
+              </div>
+              <div>
+                <span className="font-bold text-sm tracking-tight text-white block">GIEN Planetary Mesh</span>
+                <span className="text-[10px] font-mono text-cyan-400 font-semibold">{state.phase}</span>
+              </div>
+            </div>
+            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              LIVE
+            </span>
+          </div>
+
+          {/* Navigation Items */}
+          <nav className="p-2.5 space-y-1 overflow-y-auto max-h-[calc(100vh-270px)]">
+            <div className="px-2 py-1 text-[10px] font-mono text-gray-400 uppercase tracking-wider font-semibold flex items-center justify-between">
+              <span>Supervisory Navigation</span>
+              <span className="text-[9px] text-indigo-400">{visibleNavItems.length}/{navItems.length}</span>
+            </div>
+            {visibleNavItems.map(item => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.path}
+                  to={item.path}
+                  className={({ isActive }) => `
+                    flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-all group
+                    ${isActive
+                      ? 'bg-indigo-600/20 text-white border border-indigo-500/40 shadow-sm'
+                      : 'text-gray-400 hover:bg-gray-900 hover:text-gray-200'
+                    }
+                  `}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Icon size={15} className="text-gray-400 group-hover:text-indigo-400 transition-colors shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <NavHealthDot
+                      indicator={navHealthMap[item.path]}
+                      routePath={item.path}
+                      routeLabel={item.label}
+                    />
+                    {item.badge && (
+                      <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-gray-900 border border-gray-800 text-gray-400 group-hover:text-indigo-300">
+                        {item.badge}
+                      </span>
+                    )}
+                  </div>
+                </NavLink>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Bottom Sidebar: Session Role & Enclave Heartbeat */}
+        <div className="p-3 border-t border-gray-800/80 bg-gray-950/60 space-y-2 font-mono text-xs">
+          <div className="p-2.5 rounded-lg bg-gray-900 border border-gray-800">
+            <div className="flex justify-between items-center text-[10px] text-gray-400 mb-1">
+              <span>ACTIVE ROLE (RBAC)</span>
+              <span className="text-indigo-400 font-semibold">{ROLES_CONFIG[state.role]?.shortLabel || state.role}</span>
+            </div>
+            <select
+              value={state.role}
+              onChange={(e) => setRole(e.target.value as Role)}
+              className="w-full bg-black text-gray-200 text-[11px] rounded p-1.5 border border-gray-700 focus:outline-none focus:border-indigo-500 cursor-pointer"
+            >
+              {rolesList.map(r => (
+                <option key={r.id} value={r.id}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center justify-between px-1 text-[10px] text-gray-400">
+            <span className="flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              WORM Root Sync
+            </span>
+            <span className="text-gray-400">ML-DSA-65</span>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="print-root-unlock flex-1 min-w-0 flex flex-col overflow-x-clip overflow-y-hidden">
+        {/* Top Real-Time Systemic Risk Alert Ticker Bar */}
+        <AppShellRiskTickerBar />
+        {/* Top Header */}
+        <header className="no-print min-h-16 border-b border-gray-800/80 bg-gray-950/90 px-4 lg:px-5 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 relative z-30">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              className="lg:hidden p-2 rounded-lg bg-gray-900 text-gray-400 hover:text-white border border-gray-800"
+            >
+              {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
+            </button>
+
+            {/* Breadcrumb & Subtle Pulsing Connectivity Indicator */}
+            <div className="flex items-center gap-2 text-xs font-mono text-gray-400">
+              <span className="text-gray-300 font-medium">GIEN</span>
+              <ChevronRight size={13} className="text-gray-400" />
+              <span className="text-indigo-400 font-bold">{pageTitle}</span>
+              <span className="hidden md:inline text-gray-400">|</span>
+              <span className="hidden md:inline text-[11px] text-gray-400 font-sans">
+                Window: {state.evaluationWindow}
+              </span>
+              <span
+                data-testid="header-connectivity-indicator"
+                role="status"
+                aria-live="polite"
+                title={
+                  connectivityState === 'LIVE'
+                    ? 'Firebase Auth & Telemetry Gateway Reachable'
+                    : connectivityState === 'SIMULATED'
+                    ? 'Operating on deterministic local simulation & cached telemetry fallback'
+                    : 'Browser network offline — cached telemetry active'
+                }
+                className={`hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-mono ${
+                  connectivityState === 'LIVE'
+                    ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                    : connectivityState === 'SIMULATED'
+                    ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                    : 'bg-red-500/10 text-red-300 border-red-500/30'
+                }`}
+              >
+                <span className="relative flex h-2 w-2">
+                  {connectivityState !== 'OFFLINE' && (
+                    <span
+                      className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                        connectivityState === 'LIVE' ? 'bg-emerald-400' : 'bg-amber-400'
+                      }`}
+                    />
+                  )}
+                  <span
+                    className={`relative inline-flex rounded-full h-2 w-2 ${
+                      connectivityState === 'LIVE'
+                        ? 'bg-emerald-400'
+                        : connectivityState === 'SIMULATED'
+                        ? 'bg-amber-400'
+                        : 'bg-red-400'
+                    }`}
+                  />
+                </span>
+                <span>
+                  {connectivityState === 'LIVE'
+                    ? 'Backend: Live'
+                    : connectivityState === 'SIMULATED'
+                    ? 'Telemetry: Simulated'
+                    : 'Offline Cache'}
+                </span>
+              </span>
+            </div>
+          </div>
+
+          {/* Stakeholder Persona Switcher & Top Header Role Selector */}
+          <div className="hidden sm:flex flex-wrap items-center gap-2 min-w-0">
+            <StakeholderPersona variant="compact" />
+            <div className="flex items-center gap-1.5 bg-gray-900 border border-gray-800 rounded-lg px-2 py-1">
+              <label htmlFor="header-rbac-role" className="text-[10px] font-mono text-gray-400 uppercase font-semibold">
+                Role:
+              </label>
+              <select
+                id="header-rbac-role"
+                aria-label="Header RBAC Role Selector"
+                value={state.role}
+                onChange={(e) => setRole(e.target.value as Role)}
+                className="bg-transparent text-indigo-300 text-xs font-mono font-semibold focus:outline-none cursor-pointer"
+              >
+                {rolesList.map(r => (
+                  <option key={r.id} value={r.id} className="bg-gray-950 text-gray-100">
+                    {ROLES_CONFIG[r.id]?.name || r.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setUserProfileSettingsOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-850 text-gray-300 border border-gray-800 hover:border-indigo-500/40 text-xs font-mono transition-all whitespace-nowrap shrink-0"
+              title="Configure Organizational Affiliation & Security Clearance (Cross-Module RBAC)"
+            >
+              <UserCog size={13} className="text-indigo-400" />
+              <span>User Settings</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPersonaModalOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-850 text-gray-300 border border-gray-800 hover:border-cyan-500/40 text-xs font-mono transition-all whitespace-nowrap shrink-0"
+              title="Edit Stakeholder Clearance Level & Authority"
+            >
+              <UserCheck size={13} className="text-cyan-400" />
+              <span className="hidden xl:inline">Clearance</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setProfileModalOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-850 text-gray-300 border border-gray-800 hover:border-indigo-500/40 text-xs font-mono transition-all whitespace-nowrap shrink-0"
+              title="Customize Stakeholder Persona Preferences"
+            >
+              <Sliders size={13} className="text-indigo-400" />
+              <span className="hidden xl:inline">Profile</span>
+            </button>
+
+            {/* Platform Walkthrough Tour */}
+            <button
+              type="button"
+              onClick={() => setWalkthroughOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-850 text-gray-300 border border-gray-800 hover:border-indigo-500/40 text-xs font-mono transition-all whitespace-nowrap shrink-0"
+              title="Launch Platform Walkthrough & Persona Guide"
+            >
+              <Sparkles size={13} className="text-indigo-400" />
+              <span className="hidden xl:inline">Tour</span>
+            </button>
+          </div>
+
+          {/* Right Action Bar */}
+          <div className="flex flex-wrap items-center gap-2 lg:gap-2.5 min-w-0">
+            {/* Light / Dark / System Theme Toggle */}
+            <div
+              className="flex items-center bg-gray-900 border border-gray-800 rounded-lg p-0.5 text-[11px] font-mono"
+              role="group"
+              aria-label="Theme Selector"
+            >
+              <button
+                type="button"
+                onClick={() => setTheme('light')}
+                aria-label="Switch to Light Theme"
+                title={`Light Theme${theme === 'light' ? ' (Active)' : ''}`}
+                className={`p-1.5 rounded-md transition-colors ${
+                  theme === 'light'
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                <Sun size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme('dark')}
+                aria-label="Switch to Dark Theme"
+                title={`Dark Theme${theme === 'dark' ? ' (Active)' : ''}`}
+                className={`p-1.5 rounded-md transition-colors ${
+                  theme === 'dark'
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                <Moon size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme('system')}
+                aria-label="Switch to System Theme"
+                title={`System Theme (${resolvedTheme})${theme === 'system' ? ' (Active)' : ''}`}
+                className={`p-1.5 rounded-md transition-colors ${
+                  theme === 'system'
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                <Monitor size={13} />
+              </button>
+            </div>
+
+            {/* 60s Telemetry Polling Service Toggle */}
+            <button
+              type="button"
+              onClick={togglePolling}
+              aria-pressed={isPollingEnabled}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-all whitespace-nowrap shrink-0 ${
+                isPollingEnabled
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25'
+                  : 'bg-gray-900 text-gray-400 border-gray-800 hover:text-gray-200'
+              }`}
+              title={`Toggle 60-second telemetry endpoint polling (Last poll: ${lastPollTimestamp})`}
+            >
+              <Radio
+                size={13}
+                className={
+                  isPollingFetching
+                    ? 'text-cyan-400 animate-spin'
+                    : isPollingEnabled
+                    ? 'text-emerald-400 animate-pulse'
+                    : 'text-gray-500'
+                }
+              />
+              <span className="tabular-nums">
+                {isPollingEnabled ? '60s Poll: ON' : '60s Poll: OFF'}
+              </span>
+            </button>
+
+            {/* Quick Search & GlobalGovSearch Trigger (Ctrl+K) */}
+            <button
+              type="button"
+              onClick={() => setCommandPaletteOpen(true)}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-850 text-gray-300 border border-gray-850 hover:border-indigo-500/50 text-xs font-mono transition-all group whitespace-nowrap shrink-0"
+              title={`Search regulatory corpus with Fuse.js (${hotkeyConfig.OPEN_COMMAND_PALETTE.combo})`}
+            >
+              <Search size={13} className="text-gray-400 group-hover:text-indigo-400" />
+              <span className="hidden sm:inline text-gray-400 group-hover:text-gray-200">GlobalGovSearch</span>
+              <kbd className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] text-gray-400 bg-gray-950 border border-gray-800 rounded font-mono group-hover:border-indigo-500/40 group-hover:text-indigo-300">
+                {hotkeyConfig.OPEN_COMMAND_PALETTE.combo}
+              </kbd>
+            </button>
+
+            {/* Global Hotkeys Configuration Trigger */}
+            <button
+              type="button"
+              onClick={() => setHotkeyModalOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-850 text-gray-300 border border-gray-800 hover:border-indigo-500/40 text-xs font-mono transition-all whitespace-nowrap shrink-0"
+              title={`Configure global hotkeys (${hotkeyConfig.GO_DASHBOARD.combo} Dashboard, ${hotkeyConfig.OPEN_COMMAND_PALETTE.combo} Search)`}
+            >
+              <Keyboard size={13} className="text-indigo-400" />
+              <span className="hidden xl:inline">Hotkeys</span>
+            </button>
+
+            {/* Web Speech API Voice Command Indicator */}
+            <VoiceCommandIndicator
+              isListening={voice.isListening}
+              isSupported={voice.isSupported}
+              transcript={voice.transcript}
+              lastCommand={voice.lastCommand}
+              feedback={voice.feedback}
+              error={voice.error}
+              waveformMode={voice.waveformMode}
+              toggleListening={voice.toggleListening}
+              executeCommand={voice.executeCommand}
+            />
+
+            {/* Audio Voice Briefing Trigger (Speech Synthesis) */}
+            <button
+              onClick={isSpeaking ? stopVoiceBriefing : startVoiceBriefing}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-all ${
+                isSpeaking
+                  ? 'bg-indigo-600 text-white border-indigo-400 animate-pulse'
+                  : 'bg-gray-900 text-gray-300 border-gray-800 hover:border-gray-700'
+              }`}
+              title="Listen to 24h Audio Briefing"
+            >
+              {isSpeaking ? <VolumeX size={14} /> : <Volume2 size={14} className="text-indigo-400" />}
+              <span className="hidden sm:inline">{isSpeaking ? 'Stop Audio' : 'Audio'}</span>
+            </button>
+
+            {/* Compute Governance Mode Toggle */}
+            <button
+              onClick={toggleComputeMode}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-all ${
+                state.computeMode === 'ELEVATED'
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
+                  : 'bg-gray-900 text-gray-300 border-gray-800 hover:border-gray-700'
+              }`}
+              title="Toggle Compute-Governance Regime"
+            >
+              <Zap size={14} className={state.computeMode === 'ELEVATED' ? 'text-amber-400 animate-bounce' : 'text-gray-400'} />
+              <span className="hidden md:inline font-semibold">{state.computeMode}</span>
+            </button>
+
+            {/* Global Instant EMERGENCY STOP Button */}
+            <button
+              type="button"
+              data-testid="header-emergency-stop-btn"
+              onClick={() => {
+                if (safeguardMode) {
+                  setEmergencyStopOpen(true);
+                } else {
+                  engageSafeguardMode('Header Emergency Stop tripwire activated', 'HEADER_EMERGENCY_STOP');
+                }
+              }}
+              aria-pressed={safeguardMode}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all whitespace-nowrap shrink-0 border ${
+                safeguardMode
+                  ? 'bg-red-600 hover:bg-red-500 text-white border-red-400 shadow-lg shadow-red-600/30 animate-pulse'
+                  : 'bg-red-950/60 hover:bg-red-700 text-red-200 hover:text-white border-red-500/60 shadow-sm shadow-red-500/15'
+              }`}
+              title={
+                safeguardMode
+                  ? 'Safeguard Mode ENGAGED across all governance stacks — click to inspect or disarm'
+                  : 'Instantly engage Safeguard Mode across Sentinel v2.4, Omni-Sentinel v4.0, and SCP v3.0'
+              }
+            >
+              <AlertOctagon size={14} className={safeguardMode ? 'text-white' : 'text-red-400 animate-pulse'} />
+              <span>{safeguardMode ? 'SAFEGUARD ACTIVE' : 'EMERGENCY STOP'}</span>
+            </button>
+
+            {/* Simulation Mode Global Branding Toggle */}
+            <button
+              onClick={toggleSimulationMode}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-all ${
+                simulationMode
+                  ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 hover:bg-amber-500/25 shadow-sm shadow-amber-500/10'
+                  : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25 shadow-sm shadow-emerald-500/10'
+              }`}
+              title="Toggle Global Simulation Watermark & Visual Branding State"
+            >
+              <FlaskConical size={14} className={simulationMode ? 'text-amber-400' : 'text-emerald-400'} />
+              <span className="hidden lg:inline">{simulationMode ? 'Simulation: ON' : 'Production View'}</span>
+            </button>
+
+            {/* Global Export Data Archive Modal Trigger */}
+            <button
+              type="button"
+              data-testid="header-export-data"
+              aria-label="Open global Export Data modal"
+              onClick={() => setExportDataModalOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600/15 hover:bg-emerald-600/30 text-emerald-200 border border-emerald-500/40 text-xs font-mono font-semibold transition-all whitespace-nowrap shrink-0"
+              title="Download structured JSON or CSV archival snapshot of dashboard telemetry"
+            >
+              <Download size={13} className="text-emerald-400" />
+              <span className="hidden sm:inline">Export Data</span>
+            </button>
+
+            {/* Header Export Report (Print / PDF via index.css @media print) */}
+            <button
+              type="button"
+              data-testid="header-export-pdf"
+              aria-label="Export Report as print or PDF"
+              onClick={handleHeaderPdfExport}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/35 text-indigo-200 border border-indigo-500/40 text-xs font-mono font-semibold transition-all whitespace-nowrap shrink-0"
+              title="Trigger browser-native print or PDF download for the current view (index.css @media print)"
+            >
+              <Printer size={13} className="text-cyan-400" />
+              <span className="hidden sm:inline">Export Report</span>
+            </button>
+
+            {/* Persistent Notification History Side-Panel Trigger */}
+            <button
+              type="button"
+              data-testid="header-alerts-toggle"
+              aria-expanded={notificationHistoryOpen}
+              aria-label="Toggle Systemic Risk Alert History Drawer"
+              onClick={() => setNotificationHistoryOpen(!notificationHistoryOpen)}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-mono border transition-all whitespace-nowrap shrink-0 ${
+                activeAlertsCount > 0
+                  ? 'bg-red-500/15 text-red-300 border-red-500/40 hover:bg-red-500/25'
+                  : 'bg-gray-900 text-gray-300 border-gray-800 hover:border-gray-700'
+              }`}
+              title="Toggle Systemic Risk Alert History Drawer"
+            >
+              <Bell size={14} className={activeAlertsCount > 0 ? 'text-red-400 animate-pulse' : 'text-gray-400'} />
+              <span className="hidden sm:inline">Alerts</span>
+              {activeAlertsCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-red-500 text-white text-[10px] font-bold">
+                  {activeAlertsCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </header>
+
+        {/* Global Branding Banner: Toggled via Simulation Mode */}
+        {simulationMode ? (
+          <div className="bg-amber-950/30 border-b border-amber-500/30 px-4 py-1.5 flex items-center justify-between text-[11px] font-mono text-amber-300/90 shrink-0 transition-all">
+            <div className="flex items-center gap-2">
+              <span className="px-1.5 py-0.2 rounded bg-amber-500/20 border border-amber-500/40 text-amber-200 font-bold text-[9px] uppercase tracking-wider">
+                FICTIONAL / SIMULATION ONLY
+              </span>
+              <span className="hidden sm:inline text-gray-300">
+                GIEN Planetary Governance Mesh (2026–2035+). Non-forecast synthetic research telemetry for supervisory containment modeling.
+              </span>
+            </div>
+            <div className="flex items-center gap-3 text-[10px] text-gray-400">
+              <span>Protocol: SGR-028</span>
+              <span className="text-gray-600 hidden md:inline">•</span>
+              <span className="hidden md:inline">Root: NIST FIPS 204 (ML-DSA-65)</span>
+            </div>
+          </div>
+        ) : (
+          <div className="bg-emerald-950/25 border-b border-emerald-500/30 px-4 py-1.5 flex items-center justify-between text-[11px] font-mono text-emerald-300/90 shrink-0 transition-all">
+            <div className="flex items-center gap-2">
+              <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 font-bold text-[9px] uppercase tracking-wider">
+                PRODUCTION SUPERVISORY STATE
+              </span>
+              <span className="hidden sm:inline text-gray-300">
+                Supervisory authority mesh active. Real-time telemetry attested under Treaty-Grade Enclave Roots.
+              </span>
+            </div>
+            <div className="flex items-center gap-3 text-[10px] text-emerald-400/80">
+              <span>SGR-028 Certified</span>
+              <span className="text-gray-600 hidden md:inline">•</span>
+              <span className="hidden md:inline">Zero-Knowledge Attested</span>
+            </div>
+          </div>
+        )}
+
+        {/* Mobile Navigation Drawer */}
+        {mobileMenuOpen && (
+          <div className="lg:hidden bg-gray-950 border-b border-gray-800 p-4 space-y-2 z-30">
+            <div className="grid grid-cols-2 gap-2">
+              {visibleNavItems.map(item => (
+                <NavLink
+                  key={item.path}
+                  to={item.path}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-2 p-2 rounded bg-gray-900 text-xs text-gray-300 hover:text-white"
+                >
+                  <item.icon size={14} className="text-indigo-400 shrink-0" />
+                  <span className="truncate flex-1">{item.label}</span>
+                  <NavHealthDot
+                    indicator={navHealthMap[item.path]}
+                    routePath={item.path}
+                    routeLabel={item.label}
+                  />
+                </NavLink>
+              ))}
+            </div>
+            <div className="pt-2 border-t border-gray-800 flex items-center justify-between">
+              <span className="text-xs text-gray-400 font-mono">Role:</span>
+              <select
+                value={state.role}
+                onChange={(e) => setRole(e.target.value as Role)}
+                className="bg-black text-xs text-white p-1 rounded border border-gray-700"
+              >
+                {rolesList.map(r => (
+                  <option key={r.id} value={r.id}>{r.label}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+
+        {/* Global Safeguard Mode Instant Containment Banner */}
+        {safeguardMode && (
+          <div
+            data-testid="global-safeguard-banner"
+            role="alert"
+            className="bg-red-950/85 border-b-2 border-red-500 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-red-100 shrink-0"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertOctagon size={15} className="text-red-400 shrink-0 animate-pulse" />
+              <span className="px-1.5 py-0.5 rounded bg-red-600 text-white font-bold text-[10px] uppercase tracking-wider shrink-0">
+                SAFEGUARD MODE ACTIVE
+              </span>
+              <span className="truncate">
+                Sentinel v2.4, Omni-Sentinel v4.0 &amp; SCP v3.0 locked ({safeguardTriggerSource || 'TRIPWIRE'} @ {safeguardEngagedAt || 'NOW'}). {safeguardReason || ''}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => navigate('/governance-stacks')}
+                className="px-2.5 py-1 rounded bg-gray-950/80 hover:bg-gray-900 text-red-200 border border-red-500/40 text-[11px] font-bold transition-colors"
+              >
+                Inspect Stacks
+              </button>
+              <button
+                type="button"
+                onClick={() => setEmergencyStopOpen(true)}
+                className="px-2.5 py-1 rounded bg-red-900/60 hover:bg-red-800 text-white border border-red-400/40 text-[11px] font-bold transition-colors"
+              >
+                Details
+              </button>
+              <button
+                type="button"
+                data-testid="banner-disarm-safeguard-btn"
+                onClick={disarmSafeguardMode}
+                className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition-colors"
+              >
+                Disarm Safeguard
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Automated Systemic Risk Threshold Breach Global Banner */}
+        <GlobalThresholdAlertBanner />
+
+        {/* Global Alert Banner if any critical items */}
+        {state.globalAlerts > 0 && (
+          <div className="bg-red-950/40 border-b border-red-500/30 px-4 py-2 flex items-center justify-between text-xs font-mono text-red-300">
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={14} className="text-red-400 shrink-0" />
+              <span className="font-bold">ELEVATED DRIFT ADVISORY:</span>
+              <span className="hidden sm:inline">
+                Autonomous Agents ASA-09 (Lunar-L04) & ASA-12 (HK1) operating at Δ_drift &gt; 0.045. Automated containment active.
+              </span>
+            </div>
+            <button
+              onClick={dismissAlert}
+              className="text-red-400 hover:text-red-200 underline text-[11px] shrink-0 ml-2"
+            >
+              Acknowledge
+            </button>
+          </div>
+        )}
+
+        {/* Page Content Viewport */}
+        <main className="print-main-unlock flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8 bg-gray-950">
+          {/* Print-only Supervisory Attribution Header */}
+          <div className="hidden print:block mb-4 pb-3 border-b-2 border-gray-800 text-xs font-mono">
+            <div className="flex items-center justify-between">
+              <strong className="text-base uppercase tracking-wider">GIEN Planetary Governance Mesh — Supervisory PDF Dossier</strong>
+              <span>Protocol SGR-028 // {state.phase}</span>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-4 text-[11px]">
+              <span>View: {pageTitle}</span>
+              <span>Role: {ROLES_CONFIG[state.role]?.name || state.role}</span>
+              <span>Clearance: {CLEARANCE_LABELS[activeClearance] || activeClearance}</span>
+              <span>Window: {state.evaluationWindow}</span>
+              <span>Anchor: NIST FIPS 204 ML-DSA-65</span>
+            </div>
+          </div>
+          <div className="w-full min-w-0 max-w-7xl mx-auto space-y-6">
+            {routeAllowed ? (
+              children
+            ) : (
+              <div className="p-8 rounded-2xl bg-gray-900 border border-amber-500/40 max-w-2xl mx-auto mt-10 space-y-4 font-sans shadow-xl">
+                <div className="flex items-center gap-3">
+                  <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400">
+                    <ShieldOff size={22} />
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-amber-400 font-bold block">
+                      RBAC Route Guard — Access Scoped
+                    </span>
+                    <h2 className="text-xl font-bold text-white">
+                      {pageTitle} is outside the {ROLES_CONFIG[state.role]?.shortLabel || state.role} mandate
+                    </h2>
+                  </div>
+                </div>
+                <p className="text-sm text-gray-300 leading-relaxed">
+                  {accessCheck.message}
+                </p>
+                <div className="flex flex-wrap items-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setUserProfileSettingsOpen(true)}
+                    className="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-mono font-bold transition-colors"
+                  >
+                    Configure User Profile Settings
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/dashboard')}
+                    className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-mono font-bold transition-colors"
+                  >
+                    Return to Daily Brief
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRole('REGULATOR')}
+                    className="px-4 py-2 rounded-lg bg-gray-950 hover:bg-gray-800 text-amber-300 border border-amber-500/40 text-xs font-mono font-bold transition-colors"
+                  >
+                    Switch Role to Lead Regulator
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+
+      {/* Global Fuse.js Search Modal (Ctrl+K or Cmd+K) */}
+      <GlobalGovSearch />
+
+      {/* Real-time Systemic Risk Alert Toast Notification System */}
+      <SystemicRiskAlertToasts />
+
+      {/* Stakeholder Profile & Clearance Modal (Level 1-5, Sectoral Authority, Cadence) */}
+      <StakeholderProfileModal />
+
+      {/* Systemic Risk Alert History Drawer */}
+      <AlertHistoryDrawer />
+
+      {/* Persistent Notification History Side-Panel */}
+      <NotificationHistory />
+
+      {/* Emergency Stop Safeguard Modal */}
+      <EmergencyStopModal 
+        isOpen={emergencyStopOpen} 
+        onClose={() => setEmergencyStopOpen(false)} 
+      />
+
+      {/* Voice Command Reference Modal */}
+      <VoiceCommandReferenceModal />
+
+      {/* Stakeholder Clearance & Persona Metadata Modal */}
+      <PersonaModal
+        isOpen={personaModalOpen}
+        onClose={() => setPersonaModalOpen(false)}
+      />
+
+      {/* User Profile & Cross-Module Affiliation / Clearance Settings Modal */}
+      <UserProfileSettings />
+
+      {/* Real-Time Regulatory Notification Feed */}
+      <RealTimeNotificationService />
+
+      {/* Export Submission Package & Report Toast Notification System */}
+      <ExportNotificationToast />
+
+      {/* Global Archival Export Data Modal */}
+      <ExportDataModal />
+
+      {/* Compliance Scanner Real-Time Regression & Violation Toast Alerts */}
+      <ScannerAlertToast />
+
+      {/* Onboarding & Platform Walkthrough Modal */}
+      <AppWalkthrough />
+
+      {/* Global EU AI Act & DORA Risk Index Hover Tooltip */}
+      <GlobalRiskIndexTooltipOverlay />
+    </div>
+  );
+};

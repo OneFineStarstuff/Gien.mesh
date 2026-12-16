@@ -1,0 +1,175 @@
+{
+  "entities": {
+    "ComplianceAuditEvent": {
+      "title": "ComplianceAuditEvent",
+      "description": "Immutable WORM-sealed compliance validation event and user governance action persisted for regulatory compliance (SEC Rule 17a-4, EU AI Act Art. 12, DORA).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique identifier for the compliance audit event."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the authenticated governance operator who attested this record."
+        },
+        "eventType": {
+          "type": "string",
+          "enum": [
+            "OSCAL_VALIDATION",
+            "COMPLIANCE_SCAN",
+            "STATUS_OVERRIDE",
+            "REGO_GATE_PASS",
+            "USER_ACTION",
+            "PROFILE_MODIFICATION"
+          ],
+          "description": "Classification of the regulatory validation or operator action."
+        },
+        "controlDomainId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "GIEN Control Domain identifier (e.g., CD-01 through CD-10)."
+        },
+        "frameworkShortCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Target regulatory framework code (e.g., EU AI Act, DORA, NIST AI RMF)."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "COMPLIANT",
+            "PARTIAL",
+            "NON_COMPLIANT",
+            "VERIFIED",
+            "SEALED"
+          ],
+          "description": "Evaluated compliance status at the time of persistence."
+        },
+        "operatorRole": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Active RBAC persona role of the operator."
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "Supervisory rationale or event payload summary."
+        },
+        "pqcDigest": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 128,
+          "description": "Post-quantum ML-DSA-65 attestation digest."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned UTC creation timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "eventType",
+        "controlDomainId",
+        "frameworkShortCode",
+        "status",
+        "operatorRole",
+        "rationale",
+        "pqcDigest",
+        "createdAt"
+      ]
+    },
+    "SystemicRiskHistoryPoint": {
+      "title": "SystemicRiskHistoryPoint",
+      "description": "30-day systemic risk telemetry data point tracking G-SRI and p(doom) historical series persisted in Firestore per operator.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Deterministic record identifier scoped by operator and date."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the authenticated operator owning this telemetry point."
+        },
+        "dateLabel": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 32,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "ISO calendar date (YYYY-MM-DD) represented by this risk point."
+        },
+        "dayIndex": {
+          "type": "integer",
+          "description": "Sequential day offset within the 30-day telemetry window (0-365)."
+        },
+        "gSri": {
+          "type": "number",
+          "description": "Global Systemic Risk Index (G-SRI) normalized value in [0, 1]."
+        },
+        "pDoom": {
+          "type": "number",
+          "description": "Composite existential hazard estimate p(doom) normalized value in [0, 1]."
+        },
+        "sSys": {
+          "type": "number",
+          "description": "Composite S_sys aggregate score normalized value in [0, 1]."
+        },
+        "sourceTag": {
+          "type": "string",
+          "enum": [
+            "SIMULATED_BASELINE",
+            "TELEMETRY_SYNC"
+          ],
+          "description": "Origin classification distinguishing seeded baseline from manual telemetry sync."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned UTC creation timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "dateLabel",
+        "dayIndex",
+        "gSri",
+        "pDoom",
+        "sSys",
+        "sourceTag",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/audit_logs/{eventId}": {
+      "schema": {
+        "$ref": "#/entities/ComplianceAuditEvent"
+      },
+      "description": "Append-only WORM collection of compliance validation events and user actions scoped by ownerUid."
+    },
+    "/systemic_risk_history/{pointId}": {
+      "schema": {
+        "$ref": "#/entities/SystemicRiskHistoryPoint"
+      },
+      "description": "Historical 30-day G-SRI and p(doom) telemetry trend points scoped by authenticated ownerUid."
+    }
+  }
+}

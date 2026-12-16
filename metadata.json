@@ -1,0 +1,6 @@
+{
+  "name": "GIEN Mesh: DevSecOps & AI Governance Platform",
+  "description": "Regulator-ready DevSecOps, AI governance, and systemic-risk supervisory briefing platform for the GIEN planetary and multiversal governance mesh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

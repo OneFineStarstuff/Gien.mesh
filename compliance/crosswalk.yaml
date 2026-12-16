@@ -1,0 +1,165 @@
+schema: gien-crosswalk-v1.0
+generated_utc: 2026-10-20T09:00:00Z
+oscal_version: "1.1.2"
+pqc_standard: "NIST FIPS 203/204/205 (ML-DSA-65)"
+mappings:
+  - domain_id: CD-01
+    domain_name: Constitutional Invariant Enforcement
+    framework_id: CFE_1_0
+    framework_name: CFE-1.0 Constitutional Codex
+    oscal_control_id: OSCAL-CTRL-01-CFE10
+    article_ref: CFE-1.0 Art. 1–4 / CI-001..024
+    opa_package: gien.compliance.cd_01.cfe_1_0
+    status: COMPLIANT
+  - domain_id: CD-01
+    domain_name: Constitutional Invariant Enforcement
+    framework_id: PROTOCOL_SGR_028
+    framework_name: Protocol SGR-028 Binding
+    oscal_control_id: OSCAL-CTRL-01-SGR028
+    article_ref: SGR-028 §1.1–1.2
+    opa_package: gien.compliance.cd_01.protocol_sgr_028
+    status: COMPLIANT
+  - domain_id: CD-02
+    domain_name: AI Model Governance & Drift Containment
+    framework_id: EU_AI_ACT
+    framework_name: EU AI Act
+    oscal_control_id: OSCAL-CTRL-02-EUAIACT
+    article_ref: EU AI Act Art. 9, 14, 15, 55
+    opa_package: gien.compliance.cd_02.eu_ai_act
+    status: PARTIAL
+  - domain_id: CD-02
+    domain_name: AI Model Governance & Drift Containment
+    framework_id: NIST_AI_RMF
+    framework_name: NIST AI RMF 1.0
+    oscal_control_id: OSCAL-CTRL-02-NISTRIMF
+    article_ref: NIST AI RMF GOVERN 1.2 / MEASURE 2.6
+    opa_package: gien.compliance.cd_02.nist_ai_rmf
+    status: COMPLIANT
+  - domain_id: CD-03
+    domain_name: Cryptographic Integrity & PQC Ledger
+    framework_id: DORA
+    framework_name: DORA (Digital Resilience)
+    oscal_control_id: OSCAL-CTRL-03-DORA
+    article_ref: DORA Art. 9 & 17
+    opa_package: gien.compliance.cd_03.dora
+    status: COMPLIANT
+  - domain_id: CD-03
+    domain_name: Cryptographic Integrity & PQC Ledger
+    framework_id: SEC_17A_4
+    framework_name: SEC Rule 17a-4 WORM
+    oscal_control_id: OSCAL-CTRL-03-SEC17A4
+    article_ref: SEC Rule 17a-4(f)
+    opa_package: gien.compliance.cd_03.sec_17a_4
+    status: COMPLIANT
+  - domain_id: CD-04
+    domain_name: Zero-Trust Architecture & TEE Attestation
+    framework_id: DORA
+    framework_name: DORA (Digital Resilience)
+    oscal_control_id: OSCAL-CTRL-04-DORA
+    article_ref: DORA Art. 10 & 28 (GIEN-ZTAI-02)
+    opa_package: gien.compliance.cd_04.dora
+    status: NON_COMPLIANT
+  - domain_id: CD-04
+    domain_name: Zero-Trust Architecture & TEE Attestation
+    framework_id: EU_AI_ACT
+    framework_name: EU AI Act
+    oscal_control_id: OSCAL-CTRL-04-EUAIACT
+    article_ref: EU AI Act Art. 15 Cybersecurity
+    opa_package: gien.compliance.cd_04.eu_ai_act
+    status: NON_COMPLIANT
+  - domain_id: CD-05
+    domain_name: Systemic Risk Monitoring & Telemetry
+    framework_id: BASEL_IV
+    framework_name: Basel III / IV FRTB
+    oscal_control_id: OSCAL-CTRL-05-BASELIV
+    article_ref: Basel IV Pillar 2 / FRTB
+    opa_package: gien.compliance.cd_05.basel_iv
+    status: COMPLIANT
+  - domain_id: CD-05
+    domain_name: Systemic Risk Monitoring & Telemetry
+    framework_id: FED_SR_11_7
+    framework_name: Fed SR 11-7 Model Risk
+    oscal_control_id: OSCAL-CTRL-05-SR117
+    article_ref: SR 11-7 Supervisory Guidance
+    opa_package: gien.compliance.cd_05.fed_sr_11_7
+    status: COMPLIANT
+  - domain_id: CD-06
+    domain_name: Cross-Jurisdictional Compliance Assurance
+    framework_id: ISO_42001
+    framework_name: ISO/IEC 42001 AIMS
+    oscal_control_id: OSCAL-CTRL-06-ISO42001
+    article_ref: ISO/IEC 42001 Clause 9
+    opa_package: gien.compliance.cd_06.iso_42001
+    status: PARTIAL
+  - domain_id: CD-06
+    domain_name: Cross-Jurisdictional Compliance Assurance
+    framework_id: GDPR
+    framework_name: GDPR (Art 22 & 35)
+    oscal_control_id: OSCAL-CTRL-06-GDPR
+    article_ref: GDPR Art. 22 & 35
+    opa_package: gien.compliance.cd_06.gdpr
+    status: COMPLIANT
+  - domain_id: CD-07
+    domain_name: Autonomous Agent Oversight & Containment
+    framework_id: EU_AI_ACT
+    framework_name: EU AI Act
+    oscal_control_id: OSCAL-CTRL-07-EUAIACT
+    article_ref: EU AI Act Art. 14 Human Oversight
+    opa_package: gien.compliance.cd_07.eu_ai_act
+    status: COMPLIANT
+  - domain_id: CD-07
+    domain_name: Autonomous Agent Oversight & Containment
+    framework_id: NIST_AI_600_1
+    framework_name: NIST AI 600-1 GenAI
+    oscal_control_id: OSCAL-CTRL-07-NIST6001
+    article_ref: NIST AI 600-1 §3 Incident Disclosure
+    opa_package: gien.compliance.cd_07.nist_ai_600_1
+    status: COMPLIANT
+  - domain_id: CD-08
+    domain_name: Supervisory Digital Twin Operations
+    framework_id: DORA
+    framework_name: DORA (Digital Resilience)
+    oscal_control_id: OSCAL-CTRL-08-DORA
+    article_ref: DORA Art. 26 Threat-Led Penetration Testing
+    opa_package: gien.compliance.cd_08.dora
+    status: NON_COMPLIANT
+  - domain_id: CD-08
+    domain_name: Supervisory Digital Twin Operations
+    framework_id: NIS2
+    framework_name: NIS2 Directive
+    oscal_control_id: OSCAL-CTRL-08-NIS2
+    article_ref: NIS2 Art. 21 Stress Resilience
+    opa_package: gien.compliance.cd_08.nis2
+    status: PARTIAL
+  - domain_id: CD-09
+    domain_name: Incident Response & Vulnerability Management
+    framework_id: PROTOCOL_SGR_028
+    framework_name: Protocol SGR-028 Binding
+    oscal_control_id: OSCAL-CTRL-09-SGR028
+    article_ref: SGR-028 §9 SLA Incident Window
+    opa_package: gien.compliance.cd_09.protocol_sgr_028
+    status: COMPLIANT
+  - domain_id: CD-09
+    domain_name: Incident Response & Vulnerability Management
+    framework_id: MAS_HKMA_FEAT
+    framework_name: MAS/HKMA FEAT & 2025 AI
+    oscal_control_id: OSCAL-CTRL-09-MASFEAT
+    article_ref: MAS FEAT Accountability Principle 4
+    opa_package: gien.compliance.cd_09.mas_hkma_feat
+    status: COMPLIANT
+  - domain_id: CD-10
+    domain_name: Long-Horizon Governance & Treaty Compliance
+    framework_id: INTERSTELLAR_ACCORD
+    framework_name: Interstellar AI Governance Accord
+    oscal_control_id: OSCAL-CTRL-10-IACCORD
+    article_ref: Interstellar Accord §12 Epoch Relay
+    opa_package: gien.compliance.cd_10.interstellar_accord
+    status: PARTIAL
+  - domain_id: CD-10
+    domain_name: Long-Horizon Governance & Treaty Compliance
+    framework_id: GALACTIC_TREATY
+    framework_name: Galactic Treaty Framework
+    oscal_control_id: OSCAL-CTRL-10-GTF
+    article_ref: GTF §9 Eternal Corpus Beacon
+    opa_package: gien.compliance.cd_10.galactic_treaty
+    status: PENDING
