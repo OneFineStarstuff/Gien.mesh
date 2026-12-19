@@ -305,3 +305,87 @@ export function summarize7dDriftVelocity(series: DriftVelocity7DayPoint[]) {
     elevatedDays,
   };
 }
+
+function csvEscapeCell(value: string | number | boolean | undefined): string {
+  const str = String(value ?? '');
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function buildHistoricalRiskTrendCsv(
+  points: RiskTrend24hPoint[],
+  metadata?: { exportedAtIso?: string; regime?: string }
+): string {
+  const exportedAt = metadata?.exportedAtIso ?? new Date().toISOString();
+  const regime = metadata?.regime ?? 'SIMULATED_24H_SERIES';
+  const lines: string[] = [
+    `# GIEN Sentinel v2.4 Historical Risk Trend Export`,
+    `# ExportedAtUTC: ${exportedAt}`,
+    `# Regime: ${regime}`,
+    [
+      'hour_label',
+      'hour_offset',
+      'timestamp_utc',
+      's_sys',
+      's_sys_ceiling',
+      'p_doom',
+      'p_doom_bps',
+      'p_doom_ceiling_bps',
+      'event_marker_id',
+      'event_marker_category',
+      'event_marker_severity',
+      'event_marker_title',
+      'event_marker_actor',
+    ].join(','),
+  ];
+
+  for (const pt of points) {
+    lines.push(
+      [
+        pt.hourLabel,
+        pt.hourOffset,
+        pt.timestampUtc,
+        pt.sSys.toFixed(4),
+        pt.sSysCeiling.toFixed(4),
+        pt.pDoom.toFixed(6),
+        pt.pDoomBps.toFixed(3),
+        pt.pDoomCeilingBps.toFixed(3),
+        pt.marker?.id ?? '',
+        pt.marker?.category ?? '',
+        pt.marker?.severity ?? '',
+        pt.marker?.title ?? '',
+        pt.marker?.actor ?? '',
+      ]
+        .map(csvEscapeCell)
+        .join(',')
+    );
+  }
+
+  return `${lines.join('\n')}\n`;
+}
+
+export function downloadHistoricalRiskTrendCsv(
+  points: RiskTrend24hPoint[],
+  metadata?: { exportedAtIso?: string; regime?: string }
+): string {
+  const dateTag = (metadata?.exportedAtIso ?? new Date().toISOString()).slice(0, 10);
+  const filename = `GIEN-Historical-Risk-Trends-24h-${dateTag}.csv`;
+  const csvContent = buildHistoricalRiskTrendCsv(points, metadata);
+
+  if (typeof document !== 'undefined' && typeof URL !== 'undefined') {
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  return filename;
+}
+

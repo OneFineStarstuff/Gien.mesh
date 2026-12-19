@@ -6,10 +6,10 @@ import {
   evaluateRiskThresholdBreaches,
   formatRiskMetricValue,
 } from '../../utils/riskThresholdMonitor.ts';
-import { AlertOctagon, AlertTriangle, ArrowUpRight, X } from 'lucide-react';
+import { AlertOctagon, AlertTriangle, ArrowUpRight, ShieldCheck, X } from 'lucide-react';
 
 export const GlobalThresholdAlertBanner: React.FC = () => {
-  const { liveRiskIndices, setAlertHistoryDrawerOpen } = useGovernance();
+  const { liveRiskIndices, setAlertHistoryDrawerOpen, setBreachPipelineOpen } = useGovernance();
   const navigate = useNavigate();
   const [dismissedSignature, setDismissedSignature] = useState<string>('');
 
@@ -100,6 +100,15 @@ export const GlobalThresholdAlertBanner: React.FC = () => {
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          data-testid="banner-breach-to-oscal-btn"
+          onClick={() => setBreachPipelineOpen(true)}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/60 text-[11px] font-bold transition-colors shadow-sm"
+        >
+          <ShieldCheck size={12} />
+          <span>Remediate → OSCAL</span>
+        </button>
         <button
           type="button"
           onClick={() => navigate('/risk-indices')}

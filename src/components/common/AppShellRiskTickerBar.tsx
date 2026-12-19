@@ -29,10 +29,13 @@ interface TickerEntry {
 
 export const AppShellRiskTickerBar: React.FC = () => {
   const {
+    state,
+    dismissAlert,
     liveRiskIndices,
     alertHistory,
     webhookDispatchLog,
     setWebhookModalOpen,
+    setBreachPipelineOpen,
   } = useGovernance();
   const navigate = useNavigate();
 
@@ -53,6 +56,17 @@ export const AppShellRiskTickerBar: React.FC = () => {
         headline: `${breach.riskId} (${breach.name}) ${val} > ceiling ${ceil}`,
         detail: breach.mitigationAction,
         citation: breach.citation,
+      });
+    }
+
+    if (state.globalAlerts > 0) {
+      list.push({
+        id: 'DRIFT-GLOBAL-ADVISORY',
+        severity: 'WARNING',
+        riskId: 'Δ_drift',
+        headline: 'Autonomous Agents ASA-09 & ASA-12 drift > 0.045 (Containment Active)',
+        detail: 'Microsecond optical containment throttle active across Lunar-L04 & HK1',
+        citation: 'EU AI Act Art. 14 / SGR-028 §4.2',
       });
     }
 
@@ -93,7 +107,7 @@ export const AppShellRiskTickerBar: React.FC = () => {
     }
 
     return list;
-  }, [liveRiskIndices, alertHistory]);
+  }, [liveRiskIndices, alertHistory, state.globalAlerts]);
 
   useEffect(() => {
     if (paused || entries.length <= 1) return;
@@ -202,6 +216,29 @@ export const AppShellRiskTickerBar: React.FC = () => {
           </div>
         )}
 
+        {state.globalAlerts > 0 && (
+          <button
+            type="button"
+            data-testid="ticker-acknowledge-drift-btn"
+            onClick={dismissAlert}
+            className="hidden lg:inline-flex items-center px-2 py-0.5 rounded-md bg-black/30 hover:bg-black/50 text-amber-200 border border-amber-500/35 text-[10px] font-semibold transition-colors whitespace-nowrap shrink-0"
+            title="Acknowledge elevated drift advisory"
+          >
+            Ack Drift
+          </button>
+        )}
+
+        <button
+          type="button"
+          data-testid="ticker-breach-to-oscal-btn"
+          onClick={() => setBreachPipelineOpen(true)}
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/45 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0"
+          title="Launch end-to-end Breach Containment -> WORM Audit -> Signed OSCAL 1.2.3 Pipeline"
+        >
+          <ShieldCheck size={12} className="text-emerald-400 shrink-0" />
+          <span className="hidden md:inline">Remediate → OSCAL</span>
+        </button>
+
         <button
           type="button"
           data-testid="ticker-open-webhooks-btn"
@@ -210,7 +247,7 @@ export const AppShellRiskTickerBar: React.FC = () => {
           title="Configure automated security officer webhook dispatch & view delivery receipts"
         >
           <Webhook size={12} className="text-cyan-400 shrink-0" />
-          <span className="hidden md:inline">Webhooks</span>
+          <span className="hidden lg:inline">Webhooks</span>
           <span className="px-1 rounded bg-cyan-500/20 text-cyan-200 text-[10px] tabular-nums">
             {webhookDispatchLog.length}
           </span>

@@ -17,6 +17,11 @@ import {
 import { Sgr028ArtifactSelector } from '../components/submission/Sgr028ArtifactSelector.tsx';
 import { XmlBundledDispatchPanel } from '../components/submission/XmlBundledDispatchPanel.tsx';
 import { RegulatoryFormatExporter } from '../components/submission/RegulatoryFormatExporter.tsx';
+import { Oscal123AutomatedExporter } from '../components/submission/Oscal123AutomatedExporter.tsx';
+import {
+  buildOscal123CryptographicDossier,
+  downloadOscal123Dossier,
+} from '../utils/oscal123DossierExporter.ts';
 import {
   SUBMISSION_DOCUMENT_CATALOG,
   assembleXmlSubmissionPackage,
@@ -233,7 +238,14 @@ const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
 ];
 
 export const SubmissionPackagesPage: React.FC = () => {
-  const { state, personaMetadata, liveRiskIndices, triggerExportToast } = useGovernance();
+  const {
+    state,
+    personaMetadata,
+    liveRiskIndices,
+    triggerExportToast,
+    oscal123Report,
+    setBreachPipelineOpen,
+  } = useGovernance();
   const { pushNotification } = useRealTimeNotification();
 
   // Wizard state
@@ -574,6 +586,32 @@ export const SubmissionPackagesPage: React.FC = () => {
     window.print();
   };
 
+  const handleQuickOscal123Export = () => {
+    const dossier = buildOscal123CryptographicDossier({
+      filingRef,
+      evaluationWindow: evalWindow,
+      phase: state.phase,
+      role: state.role,
+      signerName: activePersona?.delegateName ?? 'Supervisory Delegate',
+      institutionCode: activePersona?.institutionCode,
+      pqcAlgorithm,
+      includeSspAttestation: true,
+      includeRegoPolicyProof: true,
+      riskIndices: liveRiskIndices.length > 0 ? liveRiskIndices : RISK_INDICES_DATA,
+      controlDomains: CONTROL_DOMAINS,
+      oscal123Report,
+    });
+    const filename = downloadOscal123Dossier(dossier);
+    triggerExportToast('OSCAL 1.2.3 Cryptographic Dossier', 'OSCAL', filename);
+    pushNotification({
+      title: 'OSCAL 1.2.3 Dossier Exported',
+      message: `Downloaded signed OSCAL 1.2.3 dossier (${filename}) sealed with ${pqcAlgorithm}.`,
+      severity: 'SUCCESS',
+      source: 'SUBMISSION_PACKAGE',
+      citation: 'NIST OSCAL 1.2.3 & FIPS 204/205',
+    });
+  };
+
   const handleSimulateTransmission = () => {
     setIsTransmitting(true);
     setTransmissionSuccess(false);
@@ -693,7 +731,17 @@ export const SubmissionPackagesPage: React.FC = () => {
           </p>
         </div>
 
-        <div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="submission-launch-pipeline-btn"
+            onClick={() => setBreachPipelineOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 border border-emerald-500/45 text-xs font-mono font-bold transition-all shadow-sm"
+            title="Run End-to-End Breach Detection -> Containment -> WORM Audit -> Signed OSCAL 1.2.3 Pipeline"
+          >
+            <ShieldCheck size={14} className="text-emerald-400" />
+            <span>Breach → OSCAL Workflow</span>
+          </button>
           <button
             onClick={handlePrintPdf}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-850 text-gray-200 border border-gray-700 text-xs font-mono font-bold transition-all shadow-sm"
@@ -1023,6 +1071,16 @@ export const SubmissionPackagesPage: React.FC = () => {
               </button>
 
               <button
+                type="button"
+                data-testid="toolbar-oscal123-export-btn"
+                onClick={handleQuickOscal123Export}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-700/30 hover:bg-cyan-600/40 text-cyan-200 border border-cyan-500/45 transition-colors font-bold"
+              >
+                <ShieldCheck size={14} className="text-cyan-300" />
+                <span>Export OSCAL 1.2.3</span>
+              </button>
+
+              <button
                 onClick={handleGenerateArchive}
                 disabled={isArchiving}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/40 transition-colors font-bold"
@@ -1098,6 +1156,30 @@ export const SubmissionPackagesPage: React.FC = () => {
             filingPreview={liveSgr028Filing}
             onDownloadSignedFiling={handleDownloadJson}
             downloadedJson={downloadedJson}
+          />
+
+          {/* OSCAL 1.2.3 Automated Cryptographic Compliance Dossier Exporter */}
+          <Oscal123AutomatedExporter
+            filingRef={filingRef}
+            evaluationWindow={evalWindow}
+            phase={state.phase}
+            role={state.role}
+            signerName={activePersona?.delegateName ?? 'Supervisory Delegate'}
+            institutionCode={activePersona?.institutionCode}
+            defaultAlgorithm={pqcAlgorithm}
+            riskIndices={liveRiskIndices.length > 0 ? liveRiskIndices : RISK_INDICES_DATA}
+            controlDomains={CONTROL_DOMAINS}
+            oscal123Report={oscal123Report}
+            onExported={(filename, alg) => {
+              triggerExportToast('OSCAL 1.2.3 Cryptographic Dossier', 'OSCAL', filename);
+              pushNotification({
+                title: 'OSCAL 1.2.3 Dossier Downloaded',
+                message: `Downloaded ${filename} sealed with ${alg}.`,
+                severity: 'SUCCESS',
+                source: 'SUBMISSION_PACKAGE',
+                citation: 'NIST OSCAL 1.2.3 & FIPS 204/205',
+              });
+            }}
           />
 
           {/* Export to Regulatory Format Utility (JSON-LD & PDF-Ready) */}

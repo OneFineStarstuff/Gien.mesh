@@ -1,14 +1,27 @@
 import * as d3 from 'd3';
 import { RiskIndexItem, Status } from '../types/index.ts';
 
+export type ConstellationClusterMode = 'NONE' | 'DOMAIN' | 'SECTOR' | 'COMPLIANCE_TIER';
+
 export type ConstellationDomainClusterId =
   | 'CONSTITUTIONAL_TREATY'
   | 'AI_AGENT_SAFETY'
   | 'CRYPTO_ENCLAVE'
   | 'SYSTEMIC_TELEMETRY';
 
-export interface ConstellationClusterMeta {
-  id: ConstellationDomainClusterId;
+export type ConstellationSectorClusterId =
+  | 'PRUDENTIAL_LIQUIDITY'
+  | 'AGENTIC_AUTONOMY'
+  | 'SILICON_PQC_ENCLAVE'
+  | 'TREATY_JURISDICTIONAL';
+
+export type ConstellationComplianceTierId =
+  | 'TIER_CRITICAL_ACTION'
+  | 'TIER_ELEVATED_WATCH'
+  | 'TIER_NOMINAL_CERTIFIED';
+
+export interface ConstellationClusterMeta<T extends string = string> {
+  id: T;
   label: string;
   domains: string[];
   color: string;
@@ -16,7 +29,10 @@ export interface ConstellationClusterMeta {
   anchorYRatio: number;
 }
 
-export const DOMAIN_CLUSTERS: Record<ConstellationDomainClusterId, ConstellationClusterMeta> = {
+export const DOMAIN_CLUSTERS: Record<
+  ConstellationDomainClusterId,
+  ConstellationClusterMeta<ConstellationDomainClusterId>
+> = {
   CONSTITUTIONAL_TREATY: {
     id: 'CONSTITUTIONAL_TREATY',
     label: 'Constitutional & Treaty (CD-01, CD-10)',
@@ -51,6 +67,74 @@ export const DOMAIN_CLUSTERS: Record<ConstellationDomainClusterId, Constellation
   },
 };
 
+export const SECTOR_CLUSTERS: Record<
+  ConstellationSectorClusterId,
+  ConstellationClusterMeta<ConstellationSectorClusterId>
+> = {
+  PRUDENTIAL_LIQUIDITY: {
+    id: 'PRUDENTIAL_LIQUIDITY',
+    label: 'Prudential & Interbank Liquidity',
+    domains: ['CD-05', 'CD-09'],
+    color: '#38bdf8',
+    anchorXRatio: 0.25,
+    anchorYRatio: 0.28,
+  },
+  AGENTIC_AUTONOMY: {
+    id: 'AGENTIC_AUTONOMY',
+    label: 'Frontier Agentic Autonomy',
+    domains: ['CD-02', 'CD-07', 'CD-08'],
+    color: '#f97316',
+    anchorXRatio: 0.75,
+    anchorYRatio: 0.28,
+  },
+  SILICON_PQC_ENCLAVE: {
+    id: 'SILICON_PQC_ENCLAVE',
+    label: 'Silicon Enclaves & PQC Root',
+    domains: ['CD-03', 'CD-04'],
+    color: '#10b981',
+    anchorXRatio: 0.25,
+    anchorYRatio: 0.74,
+  },
+  TREATY_JURISDICTIONAL: {
+    id: 'TREATY_JURISDICTIONAL',
+    label: 'Treaty & Multi-Jurisdictional',
+    domains: ['CD-01', 'CD-06', 'CD-10'],
+    color: '#c084fc',
+    anchorXRatio: 0.75,
+    anchorYRatio: 0.74,
+  },
+};
+
+export const COMPLIANCE_TIER_CLUSTERS: Record<
+  ConstellationComplianceTierId,
+  ConstellationClusterMeta<ConstellationComplianceTierId>
+> = {
+  TIER_CRITICAL_ACTION: {
+    id: 'TIER_CRITICAL_ACTION',
+    label: 'Tier 1: Critical / Action Required',
+    domains: [],
+    color: '#ef4444',
+    anchorXRatio: 0.22,
+    anchorYRatio: 0.42,
+  },
+  TIER_ELEVATED_WATCH: {
+    id: 'TIER_ELEVATED_WATCH',
+    label: 'Tier 2: Elevated / Partial Watch',
+    domains: ['CD-02', 'CD-04', 'CD-06', 'CD-08', 'CD-10'],
+    color: '#f59e0b',
+    anchorXRatio: 0.5,
+    anchorYRatio: 0.28,
+  },
+  TIER_NOMINAL_CERTIFIED: {
+    id: 'TIER_NOMINAL_CERTIFIED',
+    label: 'Tier 3: Nominal / Certified Compliant',
+    domains: ['CD-01', 'CD-03', 'CD-05', 'CD-07', 'CD-09'],
+    color: '#10b981',
+    anchorXRatio: 0.72,
+    anchorYRatio: 0.66,
+  },
+};
+
 export interface ContributingFactorDetail {
   factor: string;
   weightPct: number;
@@ -65,6 +149,10 @@ export interface ConstellationNode extends d3.SimulationNodeDatum {
   type: 'INDEX' | 'DOMAIN';
   clusterId: ConstellationDomainClusterId;
   clusterLabel: string;
+  sectorId: ConstellationSectorClusterId;
+  sectorLabel: string;
+  complianceTierId: ConstellationComplianceTierId;
+  complianceTierLabel: string;
   value: number; // node radius
   liveMetricValue?: number;
   thresholdCeiling?: number;
@@ -352,6 +440,61 @@ export interface RiskConstellationGraphData {
   links: ConstellationLink[];
 }
 
+export function resolveNodeComplianceTierId(status: Status): ConstellationComplianceTierId {
+  if (status === 'CRITICAL' || status === 'NON_COMPLIANT') {
+    return 'TIER_CRITICAL_ACTION';
+  }
+  if (status === 'ELEVATED' || status === 'PARTIAL') {
+    return 'TIER_ELEVATED_WATCH';
+  }
+  return 'TIER_NOMINAL_CERTIFIED';
+}
+
+const INDEX_SECTOR_MAP: Record<string, ConstellationSectorClusterId> = {
+  s_sys: 'PRUDENTIAL_LIQUIDITY',
+  g_sri: 'PRUDENTIAL_LIQUIDITY',
+  c_sri: 'PRUDENTIAL_LIQUIDITY',
+  a_sri: 'AGENTIC_AUTONOMY',
+  p_doom: 'AGENTIC_AUTONOMY',
+  delta_drift: 'AGENTIC_AUTONOMY',
+  ccr_i: 'SILICON_PQC_ENCLAVE',
+  p_doom_kernel: 'SILICON_PQC_ENCLAVE',
+  delta_oscal: 'SILICON_PQC_ENCLAVE',
+  cgr_i: 'TREATY_JURISDICTIONAL',
+  g_sri_vii: 'TREATY_JURISDICTIONAL',
+  p_sri: 'TREATY_JURISDICTIONAL',
+};
+
+const DOMAIN_SECTOR_MAP: Record<string, ConstellationSectorClusterId> = {
+  'CD-01': 'TREATY_JURISDICTIONAL',
+  'CD-02': 'AGENTIC_AUTONOMY',
+  'CD-03': 'SILICON_PQC_ENCLAVE',
+  'CD-04': 'SILICON_PQC_ENCLAVE',
+  'CD-05': 'PRUDENTIAL_LIQUIDITY',
+  'CD-06': 'TREATY_JURISDICTIONAL',
+  'CD-07': 'AGENTIC_AUTONOMY',
+  'CD-08': 'AGENTIC_AUTONOMY',
+  'CD-09': 'PRUDENTIAL_LIQUIDITY',
+  'CD-10': 'TREATY_JURISDICTIONAL',
+};
+
+export function getClusterMetaForNode(
+  node: ConstellationNode,
+  mode: ConstellationClusterMode
+): ConstellationClusterMeta | null {
+  if (mode === 'NONE') return null;
+  if (mode === 'DOMAIN') return DOMAIN_CLUSTERS[node.clusterId];
+  if (mode === 'SECTOR') return SECTOR_CLUSTERS[node.sectorId];
+  return COMPLIANCE_TIER_CLUSTERS[resolveNodeComplianceTierId(node.status)];
+}
+
+export function getClusterCatalogForMode(mode: ConstellationClusterMode): ConstellationClusterMeta[] {
+  if (mode === 'DOMAIN') return Object.values(DOMAIN_CLUSTERS);
+  if (mode === 'SECTOR') return Object.values(SECTOR_CLUSTERS);
+  if (mode === 'COMPLIANCE_TIER') return Object.values(COMPLIANCE_TIER_CLUSTERS);
+  return [];
+}
+
 export function buildRiskConstellationGraph(liveRiskIndices: RiskIndexItem[]): RiskConstellationGraphData {
   const indexBySymbol = new Map<string, RiskIndexItem>();
   const indexById = new Map<string, RiskIndexItem>();
@@ -367,6 +510,8 @@ export function buildRiskConstellationGraph(liveRiskIndices: RiskIndexItem[]): R
     const headroomPct = Number((((ceiling - val) / Math.max(ceiling, 1e-6)) * 100).toFixed(1));
     const status: ConstellationNode['status'] =
       live?.status ?? (val > ceiling ? 'CRITICAL' : val >= ceiling * 0.8 ? 'ELEVATED' : 'NOMINAL');
+    const sectorId = INDEX_SECTOR_MAP[id] ?? 'PRUDENTIAL_LIQUIDITY';
+    const complianceTierId = resolveNodeComplianceTierId(status);
 
     return {
       id: meta.symbol,
@@ -375,6 +520,10 @@ export function buildRiskConstellationGraph(liveRiskIndices: RiskIndexItem[]): R
       type: 'INDEX',
       clusterId: meta.clusterId,
       clusterLabel: DOMAIN_CLUSTERS[meta.clusterId].label,
+      sectorId,
+      sectorLabel: SECTOR_CLUSTERS[sectorId].label,
+      complianceTierId,
+      complianceTierLabel: COMPLIANCE_TIER_CLUSTERS[complianceTierId].label,
       value: status === 'CRITICAL' ? meta.defaultRadius + 3 : meta.defaultRadius,
       liveMetricValue: val,
       thresholdCeiling: ceiling,
@@ -384,17 +533,25 @@ export function buildRiskConstellationGraph(liveRiskIndices: RiskIndexItem[]): R
     };
   });
 
-  const domainNodes: ConstellationNode[] = CONTROL_DOMAIN_NODES.map(cd => ({
-    id: cd.id,
-    symbol: cd.id,
-    name: cd.name,
-    type: 'DOMAIN',
-    clusterId: cd.clusterId,
-    clusterLabel: DOMAIN_CLUSTERS[cd.clusterId].label,
-    value: 19,
-    status: cd.status,
-    contributingFactors: cd.contributingFactors,
-  }));
+  const domainNodes: ConstellationNode[] = CONTROL_DOMAIN_NODES.map(cd => {
+    const sectorId = DOMAIN_SECTOR_MAP[cd.id] ?? 'TREATY_JURISDICTIONAL';
+    const complianceTierId = resolveNodeComplianceTierId(cd.status);
+    return {
+      id: cd.id,
+      symbol: cd.id,
+      name: cd.name,
+      type: 'DOMAIN',
+      clusterId: cd.clusterId,
+      clusterLabel: DOMAIN_CLUSTERS[cd.clusterId].label,
+      sectorId,
+      sectorLabel: SECTOR_CLUSTERS[sectorId].label,
+      complianceTierId,
+      complianceTierLabel: COMPLIANCE_TIER_CLUSTERS[complianceTierId].label,
+      value: 19,
+      status: cd.status,
+      contributingFactors: cd.contributingFactors,
+    };
+  });
 
   const nodes = [...indexNodes, ...domainNodes];
 

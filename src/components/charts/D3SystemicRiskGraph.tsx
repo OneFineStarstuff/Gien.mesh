@@ -3,25 +3,41 @@ import * as d3 from 'd3';
 import { useGovernance } from '../../context/GovernanceContext.tsx';
 import {
   buildRiskConstellationGraph,
+  ConstellationClusterMode,
   ConstellationNode,
   ConstellationLink,
-  DOMAIN_CLUSTERS,
+  getClusterCatalogForMode,
+  getClusterMetaForNode,
 } from '../../utils/riskConstellationGraph.ts';
+import {
+  exportConstellationAsPng,
+  exportConstellationAsSvg,
+} from '../../utils/constellationExporter.ts';
 import { StatusBadge } from '../common/StatusBadge.tsx';
 import { RiskConstellationWalkthroughModal } from './RiskConstellationWalkthroughModal.tsx';
 import { ConstellationWalkthroughAction } from '../../utils/riskConstellationWalkthrough.ts';
 import {
   Activity,
   Compass,
+  Download,
+  Image as ImageIcon,
   Layers,
   RotateCcw,
   Sparkles,
   Network,
   X,
+  CheckCircle2,
+  KeyRound,
 } from 'lucide-react';
 
 export const D3SystemicRiskGraph: React.FC = () => {
-  const { liveRiskIndices } = useGovernance();
+  const {
+    liveRiskIndices,
+    resolvedTheme,
+    triggerExportToast,
+    discoverGameSecret,
+    gameScoreState,
+  } = useGovernance();
   const svgRef = useRef<SVGSVGElement | null>(null);
   const simulationRef = useRef<d3.Simulation<ConstellationNode, ConstellationLink> | null>(null);
 
@@ -34,16 +50,18 @@ export const D3SystemicRiskGraph: React.FC = () => {
     label: string;
   } | null>(null);
   const [filterType, setFilterType] = useState<'ALL' | 'INDEX' | 'DOMAIN'>('ALL');
-  const [clusterByDomain, setClusterByDomain] = useState<boolean>(false);
+  const [clusterMode, setClusterMode] = useState<ConstellationClusterMode>('NONE');
   const [layoutVersion, setLayoutVersion] = useState<number>(0);
   const [walkthroughOpen, setWalkthroughOpen] = useState<boolean>(false);
+  const [exportStatus, setExportStatus] = useState<string | null>(null);
+  const [secretBanner, setSecretBanner] = useState<string | null>(null);
 
   const handleApplyWalkthroughAction = (action: ConstellationWalkthroughAction) => {
     if (action.filterType) {
       setFilterType(action.filterType);
     }
     if (typeof action.clusterByDomain === 'boolean') {
-      setClusterByDomain(action.clusterByDomain);
+      setClusterMode(action.clusterByDomain ? 'DOMAIN' : 'NONE');
     }
     if (action.selectNodeId) {
       setSelectedNodeId(action.selectNodeId);
@@ -133,10 +151,11 @@ export const D3SystemicRiskGraph: React.FC = () => {
 
     svg.call(zoom);
 
-    // Cluster halos when Clustering by Control Domain is active
-    if (clusterByDomain) {
+    // Cluster halos when any dynamic clustering mode is active
+    const activeClusters = getClusterCatalogForMode(clusterMode);
+    if (clusterMode !== 'NONE' && activeClusters.length > 0) {
       const clusterGroup = g.append('g').attr('class', 'domain-clusters');
-      Object.values(DOMAIN_CLUSTERS).forEach(cluster => {
+      activeClusters.forEach(cluster => {
         const cx = width * cluster.anchorXRatio;
         const cy = height * cluster.anchorYRatio;
         clusterGroup
@@ -145,9 +164,9 @@ export const D3SystemicRiskGraph: React.FC = () => {
           .attr('cy', cy)
           .attr('r', 124)
           .attr('fill', cluster.color)
-          .attr('fill-opacity', 0.06)
+          .attr('fill-opacity', resolvedTheme === 'light' ? 0.1 : 0.06)
           .attr('stroke', cluster.color)
-          .attr('stroke-opacity', 0.45)
+          .attr('stroke-opacity', 0.5)
           .attr('stroke-width', 1.5)
           .attr('stroke-dasharray', '6 4');
 
@@ -173,32 +192,43 @@ export const D3SystemicRiskGraph: React.FC = () => {
           .forceLink<ConstellationNode, ConstellationLink>(links)
           .id(d => d.id)
           .distance(d => (d.edgeKind === 'CONTAGION' ? 92 : 108))
-          .strength(d => (clusterByDomain ? 0.25 : Math.max(0.3, d.weight * 0.6)))
+          .strength(d => (clusterMode !== 'NONE' ? 0.25 : Math.max(0.3, d.weight * 0.6)))
       )
-      .force('charge', d3.forceManyBody().strength(clusterByDomain ? -155 : -245))
+      .force('charge', d3.forceManyBody().strength(clusterMode !== 'NONE' ? -155 : -245))
       .force('center', d3.forceCenter(width / 2, height / 2))
       .force(
         'collision',
         d3.forceCollide<ConstellationNode>().radius(d => d.value + 11)
       );
 
-    if (clusterByDomain) {
+    if (clusterMode !== 'NONE') {
       simulation
         .force(
           'clusterX',
           d3
-            .forceX<ConstellationNode>(d => width * DOMAIN_CLUSTERS[d.clusterId].anchorXRatio)
-            .strength(0.62)
+            .forceX<ConstellationNode>(d => {
+              const meta = getClusterMetaForNode(d, clusterMode);
+              return width * (meta?.anchorXRatio ?? 0.5);
+            })
+            .strength(0.65)
         )
         .force(
           'clusterY',
           d3
-            .forceY<ConstellationNode>(d => height * DOMAIN_CLUSTERS[d.clusterId].anchorYRatio)
-            .strength(0.62)
+            .forceY<ConstellationNode>(d => {
+              const meta = getClusterMetaForNode(d, clusterMode);
+              return height * (meta?.anchorYRatio ?? 0.5);
+            })
+            .strength(0.65)
         );
     }
 
     simulationRef.current = simulation;
+
+    const contagionEdgeColor = resolvedTheme === 'light' ? '#0284c7' : '#38bdf8';
+    const couplingEdgeColor = resolvedTheme === 'light' ? '#94a3b8' : '#475569';
+    const edgeLabelColor = resolvedTheme === 'light' ? '#0369a1' : '#7dd3fc';
+    const selectedRingColor = resolvedTheme === 'light' ? '#0f172a' : '#ffffff';
 
     // Render edges
     const linkGroup = g.append('g').attr('class', 'links');
@@ -207,14 +237,14 @@ export const D3SystemicRiskGraph: React.FC = () => {
       .data(links)
       .enter()
       .append('line')
-      .attr('stroke', d => (d.edgeKind === 'CONTAGION' ? '#38bdf8' : '#475569'))
-      .attr('stroke-opacity', d => (d.edgeKind === 'CONTAGION' ? 0.65 : 0.45))
+      .attr('stroke', d => (d.edgeKind === 'CONTAGION' ? contagionEdgeColor : couplingEdgeColor))
+      .attr('stroke-opacity', d => (d.edgeKind === 'CONTAGION' ? 0.68 : 0.45))
       .attr('stroke-width', d => Math.max(1.4, d.weight * 3.4))
       .attr('stroke-dasharray', d => (d.edgeKind === 'CONTROL_COUPLING' ? '4 3' : 'none'))
       .attr('cursor', 'pointer')
       .on('mouseenter', (event: MouseEvent, d: ConstellationLink) => {
         d3.select(event.currentTarget as SVGElement)
-          .attr('stroke', '#f8fafc')
+          .attr('stroke', selectedRingColor)
           .attr('stroke-opacity', 1)
           .attr('stroke-width', 4);
         const srcId = typeof d.source === 'object' ? d.source.id : d.source;
@@ -229,8 +259,8 @@ export const D3SystemicRiskGraph: React.FC = () => {
       })
       .on('mouseleave', (event: MouseEvent, d: ConstellationLink) => {
         d3.select(event.currentTarget as SVGElement)
-          .attr('stroke', d.edgeKind === 'CONTAGION' ? '#38bdf8' : '#475569')
-          .attr('stroke-opacity', d.edgeKind === 'CONTAGION' ? 0.65 : 0.45)
+          .attr('stroke', d.edgeKind === 'CONTAGION' ? contagionEdgeColor : couplingEdgeColor)
+          .attr('stroke-opacity', d.edgeKind === 'CONTAGION' ? 0.68 : 0.45)
           .attr('stroke-width', Math.max(1.4, d.weight * 3.4));
       });
 
@@ -245,7 +275,7 @@ export const D3SystemicRiskGraph: React.FC = () => {
       .text(d => `r=${d.weight.toFixed(2)}`)
       .attr('font-size', '8.5px')
       .attr('font-family', 'JetBrains Mono, monospace')
-      .attr('fill', '#7dd3fc')
+      .attr('fill', edgeLabelColor)
       .attr('text-anchor', 'middle')
       .attr('pointer-events', 'none');
 
@@ -299,9 +329,12 @@ export const D3SystemicRiskGraph: React.FC = () => {
       .attr('class', 'main-node-circle')
       .attr('r', d => d.value)
       .attr('fill', d => {
-        if (clusterByDomain) {
+        if (clusterMode !== 'NONE') {
+          const meta = getClusterMetaForNode(d, clusterMode);
           return d.type === 'INDEX'
-            ? DOMAIN_CLUSTERS[d.clusterId].color
+            ? (meta?.color ?? '#4f46e5')
+            : resolvedTheme === 'light'
+            ? '#1e293b'
             : '#0f172a';
         }
         if (d.type === 'INDEX') {
@@ -312,8 +345,10 @@ export const D3SystemicRiskGraph: React.FC = () => {
         return d.status === 'COMPLIANT' ? '#0f766e' : '#1e293b';
       })
       .attr('stroke', d => {
-        if (d.id === selectedNodeIdRef.current) return '#ffffff';
-        if (clusterByDomain) return DOMAIN_CLUSTERS[d.clusterId].color;
+        if (d.id === selectedNodeIdRef.current) return selectedRingColor;
+        if (clusterMode !== 'NONE') {
+          return getClusterMetaForNode(d, clusterMode)?.color ?? '#64748b';
+        }
         if (d.type === 'INDEX') {
           if (d.status === 'CRITICAL') return '#fca5a5';
           if (d.status === 'ELEVATED') return '#fcd34d';
@@ -349,7 +384,7 @@ export const D3SystemicRiskGraph: React.FC = () => {
     node.on('mouseenter', (event: MouseEvent) => {
       d3.select(event.currentTarget as SVGGElement)
         .select('circle.main-node-circle')
-        .attr('stroke', '#ffffff')
+        .attr('stroke', selectedRingColor)
         .attr('stroke-width', 3.5);
     });
 
@@ -359,9 +394,9 @@ export const D3SystemicRiskGraph: React.FC = () => {
         .attr(
           'stroke',
           d.id === selectedNodeIdRef.current
-            ? '#ffffff'
-            : clusterByDomain
-            ? DOMAIN_CLUSTERS[d.clusterId].color
+            ? selectedRingColor
+            : clusterMode !== 'NONE'
+            ? (getClusterMetaForNode(d, clusterMode)?.color ?? '#64748b')
             : d.type === 'INDEX'
             ? d.status === 'CRITICAL'
               ? '#fca5a5'
@@ -402,13 +437,14 @@ export const D3SystemicRiskGraph: React.FC = () => {
     return () => {
       simulation.stop();
     };
-  }, [filterType, clusterByDomain, layoutVersion]);
+  }, [filterType, clusterMode, layoutVersion, resolvedTheme]);
 
   // Update selection ring & live status colors/correlations in-place without resetting layout
   useEffect(() => {
     if (!svgRef.current) return;
     const nodeById = new Map(graphData.nodes.map(n => [n.id, n]));
     const svg = d3.select(svgRef.current);
+    const selectedRingColor = resolvedTheme === 'light' ? '#0f172a' : '#ffffff';
 
     svg.selectAll<SVGGElement, ConstellationNode>('g.nodes > g').each(function (d) {
       const live = nodeById.get(d.id);
@@ -421,9 +457,11 @@ export const D3SystemicRiskGraph: React.FC = () => {
         .attr('aria-label', `${d.name} (${d.status})`)
         .select('circle.main-node-circle')
         .attr('fill', () => {
-          if (clusterByDomain) {
+          if (clusterMode !== 'NONE') {
             return d.type === 'INDEX'
-              ? DOMAIN_CLUSTERS[d.clusterId].color
+              ? (getClusterMetaForNode(d, clusterMode)?.color ?? '#4f46e5')
+              : resolvedTheme === 'light'
+              ? '#1e293b'
               : '#0f172a';
           }
           if (d.type === 'INDEX') {
@@ -434,8 +472,10 @@ export const D3SystemicRiskGraph: React.FC = () => {
           return d.status === 'COMPLIANT' ? '#0f766e' : '#1e293b';
         })
         .attr('stroke', () => {
-          if (isSelected) return '#ffffff';
-          if (clusterByDomain) return DOMAIN_CLUSTERS[d.clusterId].color;
+          if (isSelected) return selectedRingColor;
+          if (clusterMode !== 'NONE') {
+            return getClusterMetaForNode(d, clusterMode)?.color ?? '#64748b';
+          }
           if (d.type === 'INDEX') {
             if (d.status === 'CRITICAL') return '#fca5a5';
             if (d.status === 'ELEVATED') return '#fcd34d';
@@ -445,7 +485,40 @@ export const D3SystemicRiskGraph: React.FC = () => {
         })
         .attr('stroke-width', isSelected ? 3 : 2);
     });
-  }, [selectedNodeId, graphData, clusterByDomain]);
+  }, [selectedNodeId, graphData, clusterMode, resolvedTheme]);
+
+  const handleExportSvg = () => {
+    const filename = exportConstellationAsSvg(svgRef.current, {
+      clusterMode,
+      filterType,
+      theme: resolvedTheme,
+      nodeCount: graphData.nodes.length,
+      linkCount: graphData.links.length,
+    });
+    setExportStatus(`Exported briefing vector: ${filename}`);
+    triggerExportToast('Risk Constellation SVG Briefing Graphic', 'JSON', filename);
+  };
+
+  const handleExportPng = async () => {
+    const filename = await exportConstellationAsPng(svgRef.current, {
+      clusterMode,
+      filterType,
+      theme: resolvedTheme,
+      nodeCount: graphData.nodes.length,
+      linkCount: graphData.links.length,
+    });
+    setExportStatus(`Exported 2x HiDPI PNG graphic: ${filename}`);
+    triggerExportToast('Risk Constellation PNG Briefing Graphic', 'PDF', filename);
+  };
+
+  const handleSecretSigilClick = () => {
+    const res = discoverGameSecret('SECRET_CONSTELLATION_CORE');
+    if (res.newlyDiscovered) {
+      setSecretBanner(`Eigen-Contagion Core Secret Unlocked (+${res.pointsAwarded} Game Points)!`);
+    } else {
+      setSecretBanner('Eigen-Contagion Core Anomaly already verified in your Game Score.');
+    }
+  };
 
   return (
     <div
@@ -501,20 +574,84 @@ export const D3SystemicRiskGraph: React.FC = () => {
             </button>
           </div>
 
-          {/* Toggle Clustering by Control Domain */}
+          {/* Dynamic Clustering Controls (Domain / Sector / Compliance Tier) */}
+          <div className="flex flex-wrap items-center gap-1 bg-gray-900 p-1 rounded-lg border border-gray-800">
+            <button
+              type="button"
+              data-testid="cluster-mode-NONE"
+              aria-pressed={clusterMode === 'NONE'}
+              onClick={() => setClusterMode('NONE')}
+              className={`px-2 py-1 rounded transition-colors ${
+                clusterMode === 'NONE' ? 'bg-indigo-600 text-white font-bold' : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              Free Force
+            </button>
+            <button
+              type="button"
+              data-testid="toggle-domain-clustering-btn"
+              aria-pressed={clusterMode === 'DOMAIN'}
+              onClick={() => setClusterMode(prev => (prev === 'DOMAIN' ? 'NONE' : 'DOMAIN'))}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded transition-all whitespace-nowrap ${
+                clusterMode === 'DOMAIN'
+                  ? 'bg-cyan-600 text-white font-bold shadow-sm'
+                  : 'text-gray-300 hover:text-white'
+              }`}
+            >
+              <Layers size={12} />
+              <span>{clusterMode === 'DOMAIN' ? 'Clustered by Domain: ON' : 'Control Domain'}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="cluster-mode-SECTOR"
+              aria-pressed={clusterMode === 'SECTOR'}
+              onClick={() => setClusterMode(prev => (prev === 'SECTOR' ? 'NONE' : 'SECTOR'))}
+              className={`px-2 py-1 rounded transition-colors whitespace-nowrap ${
+                clusterMode === 'SECTOR'
+                  ? 'bg-amber-600 text-white font-bold'
+                  : 'text-gray-300 hover:text-white'
+              }`}
+            >
+              Systemic Sector
+            </button>
+            <button
+              type="button"
+              data-testid="cluster-mode-COMPLIANCE_TIER"
+              aria-pressed={clusterMode === 'COMPLIANCE_TIER'}
+              onClick={() =>
+                setClusterMode(prev => (prev === 'COMPLIANCE_TIER' ? 'NONE' : 'COMPLIANCE_TIER'))
+              }
+              className={`px-2 py-1 rounded transition-colors whitespace-nowrap ${
+                clusterMode === 'COMPLIANCE_TIER'
+                  ? 'bg-emerald-600 text-white font-bold'
+                  : 'text-gray-300 hover:text-white'
+              }`}
+            >
+              Compliance Tier
+            </button>
+          </div>
+
+          {/* One-Click SVG / PNG Export for Regulator Briefing Packets */}
           <button
             type="button"
-            data-testid="toggle-domain-clustering-btn"
-            aria-pressed={clusterByDomain}
-            onClick={() => setClusterByDomain(prev => !prev)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-bold transition-all whitespace-nowrap ${
-              clusterByDomain
-                ? 'bg-cyan-600/25 text-cyan-200 border-cyan-400 shadow-sm shadow-cyan-500/20'
-                : 'bg-gray-900 text-gray-300 border-gray-800 hover:border-cyan-500/40'
-            }`}
+            data-testid="export-constellation-svg-btn"
+            onClick={handleExportSvg}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-800 text-cyan-300 border border-cyan-500/35 font-bold transition-colors whitespace-nowrap"
+            title="Download Risk Constellation vector graphic (SVG) for briefing packets"
           >
-            <Layers size={13} className={clusterByDomain ? 'text-cyan-300' : 'text-gray-400'} />
-            <span>{clusterByDomain ? 'Clustered by Domain: ON' : 'Cluster by Control Domain'}</span>
+            <Download size={12} />
+            <span>Export SVG</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="export-constellation-png-btn"
+            onClick={() => void handleExportPng()}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-800 text-emerald-300 border border-emerald-500/35 font-bold transition-colors whitespace-nowrap"
+            title="Download 2x HiDPI Risk Constellation raster image (PNG) for briefing slides"
+          >
+            <ImageIcon size={12} />
+            <span>Export PNG</span>
           </button>
 
           <button
@@ -539,6 +676,30 @@ export const D3SystemicRiskGraph: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {(exportStatus || secretBanner) && (
+        <div
+          data-testid="constellation-export-status"
+          role="status"
+          className="px-3 py-2 rounded-lg bg-emerald-950/35 border border-emerald-500/40 text-emerald-200 text-xs font-mono flex items-center justify-between gap-2"
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 size={14} className="text-emerald-400 shrink-0" />
+            <span>{secretBanner || exportStatus}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setExportStatus(null);
+              setSecretBanner(null);
+            }}
+            aria-label="Dismiss constellation status"
+            className="text-gray-400 hover:text-white"
+          >
+            <X size={12} />
+          </button>
+        </div>
+      )}
 
       {/* Main Split: Force Canvas + Contributing Factors Inspector */}
       <div className="grid grid-cols-1 2xl:grid-cols-12 gap-4 items-stretch">
@@ -611,7 +772,11 @@ export const D3SystemicRiskGraph: React.FC = () => {
                     {selectedNode.name}
                   </h4>
                   <span className="text-[10px] text-gray-400 block mt-0.5">
-                    Cluster: {selectedNode.clusterLabel}
+                    {clusterMode === 'SECTOR'
+                      ? `Sector: ${selectedNode.sectorLabel}`
+                      : clusterMode === 'COMPLIANCE_TIER'
+                      ? `Tier: ${selectedNode.complianceTierLabel}`
+                      : `Cluster: ${selectedNode.clusterLabel}`}
                   </span>
                 </div>
                 <StatusBadge status={selectedNode.status} size="xs" />
@@ -752,14 +917,31 @@ export const D3SystemicRiskGraph: React.FC = () => {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between text-xs font-mono text-gray-500 pt-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-gray-500 pt-1">
         <span>
           Drag nodes to explore contagion force equilibrium • Click any node to inspect contributing drivers
         </span>
-        <span>
-          {graphData.nodes.length} Nodes ({graphData.nodes.filter(n => n.type === 'INDEX').length} Indices,{' '}
-          {graphData.nodes.filter(n => n.type === 'DOMAIN').length} Domains) | {graphData.links.length} Links
-        </span>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            data-testid="constellation-secret-sigil"
+            onClick={handleSecretSigilClick}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-gray-900 hover:bg-indigo-600/20 text-indigo-300 border border-indigo-500/30 text-[10px] transition-colors"
+            title="Inspect latent eigen-contagion anomaly (+200 Sentinel Game pts)"
+            aria-label="Inspect hidden eigen-contagion anomaly"
+          >
+            <KeyRound size={11} className="text-cyan-400" />
+            <span>
+              {gameScoreState.discoveredSecretIds.includes('SECRET_CONSTELLATION_CORE')
+                ? 'Eigen-Key Verified'
+                : 'Ω-Eigen Sigil'}
+            </span>
+          </button>
+          <span>
+            {graphData.nodes.length} Nodes ({graphData.nodes.filter(n => n.type === 'INDEX').length} Indices,{' '}
+            {graphData.nodes.filter(n => n.type === 'DOMAIN').length} Domains) | {graphData.links.length} Links
+          </span>
+        </div>
       </div>
 
       <RiskConstellationWalkthroughModal

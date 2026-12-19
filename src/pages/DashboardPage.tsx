@@ -67,8 +67,12 @@ import { TelemetrySpringDials } from '../components/dashboard/TelemetrySpringDia
 import { DashboardNavigator } from '../components/dashboard/DashboardNavigator.tsx';
 import { ActiveGovernanceOperationsFeed } from '../components/dashboard/ActiveGovernanceOperationsFeed.tsx';
 import { ExecutiveComplianceSummary } from '../components/dashboard/ExecutiveComplianceSummary.tsx';
+import { AlertRuleBuilder } from '../components/dashboard/AlertRuleBuilder.tsx';
 import { exportDashboardToPdf, downloadTelemetryJsonReport } from '../utils/pdfExportUtil.ts';
 import { triggerTelemetryCsvDownload } from '../utils/csvTelemetryExport.ts';
+import { runOscalScan } from '../utils/oscalScanner.ts';
+import { evaluateIaCManifest, SAMPLE_IAC_MANIFESTS } from '../utils/iacRegoScanner.ts';
+import { exportSecurityComplianceDossierPdf } from '../utils/securityComplianceDossierPdf.ts';
 
 export const DashboardPage: React.FC = () => {
   const { 
@@ -83,6 +87,8 @@ export const DashboardPage: React.FC = () => {
     setWebhookModalOpen,
     setRegressionModalOpen,
     alertHistory,
+    oscal123Report,
+    logRegulatoryInteraction,
     triggerExportToast
   } = useGovernance();
   const navigate = useNavigate();
@@ -132,6 +138,30 @@ export const DashboardPage: React.FC = () => {
       filingRef: SUPERVISORY_FILING_REF,
     });
     triggerExportToast('Telemetry Snapshot', 'CSV', res.filename);
+  };
+
+  const handleExportComplianceDossierPdf = () => {
+    const oscalSummary = runOscalScan(liveAgents, liveRiskIndices);
+    const iacReport = evaluateIaCManifest(SAMPLE_IAC_MANIFESTS[0].content);
+    const { filename, payload } = exportSecurityComplianceDossierPdf({
+      oscalSummary,
+      iacReport,
+      oscal123Report,
+      riskIndices: liveRiskIndices,
+      agents: liveAgents,
+      pqcLedgerTelemetry,
+      signerRole: state.role,
+      governancePhase: state.phase,
+      evaluationWindow: state.evaluationWindow,
+    });
+    logRegulatoryInteraction({
+      source: 'COMPLIANCE_MATRIX',
+      action: 'MATRIX_EXPORT',
+      target: filename,
+      outcome: payload.postureMetrics.criticalDeviations > 0 ? 'WARNING' : 'PASSED',
+      summary: `Exported regulatory compliance PDF briefing dossier (${payload.postureMetrics.overallSecurityPosturePct}% composite posture).`,
+    });
+    triggerExportToast('Regulatory Compliance PDF Dossier', 'PDF', filename);
   };
 
   // Role-tailored emphasis notice
@@ -244,6 +274,17 @@ export const DashboardPage: React.FC = () => {
           >
             <Printer size={14} className="text-cyan-400" />
             <span>Download PDF Report</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="dashboard-export-pdf-dossier-btn"
+            onClick={handleExportComplianceDossierPdf}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-lg shadow-purple-600/20 transition-all font-mono whitespace-nowrap shrink-0"
+            title="Generate full regulatory compliance briefing PDF dossier report"
+          >
+            <FileText size={14} />
+            <span>Export PDF Dossier</span>
           </button>
 
           <button
@@ -553,6 +594,7 @@ export const DashboardPage: React.FC = () => {
       <div id="section-risk-trends" className="scroll-mt-40 space-y-6">
         <RealTimeD3TelemetryChart />
         <RiskTrendAnalysisWidget />
+        <AlertRuleBuilder />
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
           <SystemicRiskTrendLine />
           <LiveRiskIndicesBarChart />

@@ -12,20 +12,22 @@ import {
   ReferenceLine,
   Legend,
 } from 'recharts';
-import { Activity, Bookmark, Eye, EyeOff } from 'lucide-react';
+import { Activity, Bookmark, Download, Eye, EyeOff } from 'lucide-react';
 import { useGovernance } from '../../context/GovernanceContext.tsx';
 import {
   build24hRiskTrendWithEvents,
+  downloadHistoricalRiskTrendCsv,
   GovernanceEventMarker24h,
 } from '../../utils/riskTrendAnalysis.ts';
 import { RiskIndexLabel } from '../common/GlobalRiskIndexTooltip.tsx';
 import { AnimatedChartTooltip } from './AnimatedChartTooltip.tsx';
 
 export const RiskTrendAnalysisWidget: React.FC = () => {
-  const { liveRiskIndices } = useGovernance();
+  const { liveRiskIndices, triggerExportToast } = useGovernance();
   const prefersReducedMotion = useReducedMotion();
   const [showEventMarkers, setShowEventMarkers] = useState(true);
   const [selectedMarkerId, setSelectedMarkerId] = useState<string>('MKR-05');
+  const [csvExported, setCsvExported] = useState(false);
 
   const { points, markers } = useMemo(
     () => build24hRiskTrendWithEvents(liveRiskIndices),
@@ -94,24 +96,41 @@ export const RiskTrendAnalysisWidget: React.FC = () => {
           </div>
         </div>
 
-        <button
-          type="button"
-          data-testid="toggle-governance-markers-btn"
-          aria-pressed={showEventMarkers}
-          onClick={() => setShowEventMarkers(prev => !prev)}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-mono font-semibold transition-colors whitespace-nowrap shrink-0 ${
-            showEventMarkers
-              ? 'bg-indigo-600/20 text-indigo-200 border-indigo-500/50 hover:bg-indigo-600/30'
-              : 'bg-gray-950 text-gray-400 border-gray-800 hover:text-white'
-          }`}
-        >
-          {showEventMarkers ? <Eye size={13} /> : <EyeOff size={13} />}
-          <span>
-            {showEventMarkers
-              ? `Event Markers: ON (${markers.length})`
-              : 'Event Markers: OFF'}
-          </span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            data-testid="risk-trend-export-csv-btn"
+            onClick={() => {
+              const filename = downloadHistoricalRiskTrendCsv(points);
+              triggerExportToast('Historical Risk Trend Analysis (24h)', 'CSV', filename);
+              setCsvExported(true);
+              setTimeout(() => setCsvExported(false), 2500);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-mono font-semibold transition-colors whitespace-nowrap shrink-0 bg-cyan-600/20 text-cyan-200 border-cyan-500/50 hover:bg-cyan-600/35"
+          >
+            <Download size={13} />
+            <span>{csvExported ? 'CSV Exported' : 'Export Trend CSV'}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="toggle-governance-markers-btn"
+            aria-pressed={showEventMarkers}
+            onClick={() => setShowEventMarkers(prev => !prev)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-mono font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              showEventMarkers
+                ? 'bg-indigo-600/20 text-indigo-200 border-indigo-500/50 hover:bg-indigo-600/30'
+                : 'bg-gray-950 text-gray-400 border-gray-800 hover:text-white'
+            }`}
+          >
+            {showEventMarkers ? <Eye size={13} /> : <EyeOff size={13} />}
+            <span>
+              {showEventMarkers
+                ? `Event Markers: ON (${markers.length})`
+                : 'Event Markers: OFF'}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* KPI Quick Strip */}

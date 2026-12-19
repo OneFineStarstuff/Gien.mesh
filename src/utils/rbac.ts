@@ -54,6 +54,7 @@ export const ROLES_CONFIG: Record<Role, RoleConfig> = {
       '/submission-packages',
       '/long-horizon',
       '/audit-logs',
+      '/governance-game',
     ],
     permissions: [
       'VIEW_STATUTORY_COMPLIANCE',
@@ -88,6 +89,7 @@ export const ROLES_CONFIG: Record<Role, RoleConfig> = {
       '/digital-twin',
       '/constitutional',
       '/audit-logs',
+      '/governance-game',
     ],
     permissions: [
       'VIEW_HARDWARE_TEE_QUOTES',
@@ -118,6 +120,7 @@ export const ROLES_CONFIG: Record<Role, RoleConfig> = {
       '/scenario-planner',
       '/submission-packages',
       '/audit-logs',
+      '/governance-game',
     ],
     permissions: [
       'VIEW_EXECUTIVE_SYSTEMIC_RISK',
@@ -147,6 +150,7 @@ export const ROLES_CONFIG: Record<Role, RoleConfig> = {
       '/constitutional',
       '/long-horizon',
       '/audit-logs',
+      '/governance-game',
     ],
     permissions: [
       'VIEW_CONSTITUTIONAL_TLA_PROOFS',
@@ -175,6 +179,7 @@ export const ROLES_CONFIG: Record<Role, RoleConfig> = {
       '/digital-twin',
       '/submission-packages',
       '/audit-logs',
+      '/governance-game',
     ],
     permissions: [
       'VIEW_FINANCIAL_EXPOSURE_BLN',
@@ -211,6 +216,7 @@ export const ROUTE_MIN_CLEARANCE: Record<string, ClearanceLevel> = {
   '/long-horizon': 'PUBLIC_SCRUTINY',
   '/constitutional': 'PUBLIC_SCRUTINY',
   '/audit-logs': 'PUBLIC_SCRUTINY',
+  '/governance-game': 'PUBLIC_SCRUTINY',
   '/submission-packages': 'TIER1_GSIFI_OFFICER',
   '/governance-stacks': 'TIER1_GSIFI_OFFICER',
   '/digital-twin': 'TIER1_GSIFI_OFFICER',

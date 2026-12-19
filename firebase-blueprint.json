@@ -156,6 +156,196 @@
         "sourceTag",
         "createdAt"
       ]
+    },
+    "UserProfileDoc": {
+      "title": "UserProfileDoc",
+      "description": "Authenticated operator supervisory profile, institutional affiliation, active view role, clearance preference, and UI settings persisted in Firestore.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Document identifier matching authenticated operator UID."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID owning this profile record."
+        },
+        "activeRole": {
+          "type": "string",
+          "enum": [
+            "REGULATOR",
+            "FINANCIAL_INSTITUTION",
+            "ENGINEER",
+            "EXECUTIVE",
+            "RESEARCHER"
+          ],
+          "description": "Active GIEN stakeholder persona."
+        },
+        "clearanceLevel": {
+          "type": "string",
+          "enum": [
+            "PUBLIC_SCRUTINY",
+            "TIER1_GSIFI_OFFICER",
+            "TS_COSMIC_CLEARANCE",
+            "UNRESTRICTED_SUPERVISORY"
+          ],
+          "description": "Active UI clearance configuration."
+        },
+        "delegateName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Operator display name or delegate title."
+        },
+        "organization": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Organizational affiliation for cross-module validation."
+        },
+        "institutionCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Institutional supervisory node code."
+        },
+        "sectoralAuthority": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Sectoral supervisory mandate label."
+        },
+        "theme": {
+          "type": "string",
+          "enum": [
+            "dark",
+            "light",
+            "system"
+          ],
+          "description": "Operator preferred color scheme."
+        },
+        "simulationMode": {
+          "type": "boolean",
+          "description": "Whether synthetic simulation watermark mode is enabled."
+        },
+        "telemetryPolling": {
+          "type": "boolean",
+          "description": "Whether 60-second telemetry polling is enabled."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned last modification timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "activeRole",
+        "clearanceLevel",
+        "delegateName",
+        "organization",
+        "institutionCode",
+        "sectoralAuthority",
+        "theme",
+        "simulationMode",
+        "telemetryPolling",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GameScoreDoc": {
+      "title": "GameScoreDoc",
+      "description": "Sentinel Alignment Challenge progress, score, streak, and discovered secret IDs scoped strictly to authenticated operator UID.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Document identifier matching authenticated operator UID."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID owning this game score state."
+        },
+        "score": {
+          "type": "integer",
+          "description": "Current cumulative alignment challenge score (0-5000)."
+        },
+        "streak": {
+          "type": "integer",
+          "description": "Current consecutive correct answer streak (0-50)."
+        },
+        "bestStreak": {
+          "type": "integer",
+          "description": "Highest achieved consecutive correct answer streak (0-50)."
+        },
+        "correctChoicesCount": {
+          "type": "integer",
+          "description": "Total correct answers submitted (0-500)."
+        },
+        "incorrectChoicesCount": {
+          "type": "integer",
+          "description": "Total incorrect answers submitted (0-500)."
+        },
+        "answeredQuestionIds": {
+          "type": "array",
+          "description": "Bounded list of answered challenge IDs (max 20)."
+        },
+        "correctQuestionIds": {
+          "type": "array",
+          "description": "Bounded list of solved challenge IDs (max 20)."
+        },
+        "discoveredSecretIds": {
+          "type": "array",
+          "description": "Bounded list of decrypted Recon Vault secret IDs (max 20)."
+        },
+        "rankTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Derived operator supervisory rank title."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned last update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "score",
+        "streak",
+        "bestStreak",
+        "correctChoicesCount",
+        "incorrectChoicesCount",
+        "answeredQuestionIds",
+        "correctQuestionIds",
+        "discoveredSecretIds",
+        "rankTitle",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -163,13 +353,25 @@
       "schema": {
         "$ref": "#/entities/ComplianceAuditEvent"
       },
-      "description": "Append-only WORM collection of compliance validation events and user actions scoped by ownerUid."
+      "description": "Append-only WORM collection of compliance validation events, breach remediations, and user actions scoped by ownerUid."
     },
     "/systemic_risk_history/{pointId}": {
       "schema": {
         "$ref": "#/entities/SystemicRiskHistoryPoint"
       },
       "description": "Historical 30-day G-SRI and p(doom) telemetry trend points scoped by authenticated ownerUid."
+    },
+    "/user_profiles/{uid}": {
+      "schema": {
+        "$ref": "#/entities/UserProfileDoc"
+      },
+      "description": "Private operator profile, supervisory preferences, and UI theme/polling state keyed strictly by owner UID."
+    },
+    "/game_scores/{uid}": {
+      "schema": {
+        "$ref": "#/entities/GameScoreDoc"
+      },
+      "description": "Sentinel Alignment Challenge score, streak, solved challenges, and secret discoveries keyed strictly by owner UID."
     }
   }
 }

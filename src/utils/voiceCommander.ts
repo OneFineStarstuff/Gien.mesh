@@ -14,9 +14,11 @@ export interface VoiceCommandActionPayload {
     | 'TOGGLE_COMPUTE'
     | 'PLAY_AUDIO'
     | 'STOP_AUDIO'
-    | 'OPEN_HELP';
+    | 'OPEN_HELP'
+    | 'UNLOCK_SECRET';
   route?: string;
   role?: Role;
+  secretId?: string;
   feedback: string;
 }
 
@@ -86,6 +88,7 @@ export interface VoiceCommandCallbacks {
   stopVoiceBriefing: () => void;
   setVoiceRefModalOpen: (open: boolean) => void;
   onTriggerEmergencyStopModal?: () => void;
+  onUnlockSecret?: (secretId: string) => void;
 }
 
 export interface VoiceCommandExecutionResult {
@@ -122,6 +125,9 @@ export function parseVoiceCommand(rawTranscript: string): VoiceCommandActionPayl
     text.includes('safeguard mode') ||
     text.includes('emergency stop') ||
     text.includes('kill switch') ||
+    text.includes('kill-switch') ||
+    text.includes('on-chain kill') ||
+    text.includes('on chain kill') ||
     text.includes('engage containment')
   ) {
     return {
@@ -152,6 +158,15 @@ export function parseVoiceCommand(rawTranscript: string): VoiceCommandActionPayl
     return {
       kind: 'RUN_SIMULATION',
       feedback: 'Executed live systemic shock simulation across GIEN telemetry mesh.',
+    };
+  }
+
+  // Secret Acoustic Override (must precede general 'omega' route match)
+  if (text.includes('omega secret') || text.includes('unlock secret')) {
+    return {
+      kind: 'UNLOCK_SECRET',
+      secretId: 'SECRET_VOICE_OMEGA',
+      feedback: 'Classified Acoustic Directive Unlocked: VOICE-CMD-OMEGA (+200 Challenge Pts)',
     };
   }
 
@@ -324,6 +339,9 @@ export class VoiceCommander {
         break;
       case 'OPEN_HELP':
         this.callbacks.setVoiceRefModalOpen(true);
+        break;
+      case 'UNLOCK_SECRET':
+        if (action.secretId) this.callbacks.onUnlockSecret?.(action.secretId);
         break;
     }
 

@@ -33,6 +33,8 @@ export const useVoiceCommands = (onTriggerEmergencyStop?: () => void) => {
     disarmSafeguardMode,
     triggerSystemShock,
     exportOscalBundle,
+    discoverGameSecret,
+    recordVoiceCommandHistory,
   } = useGovernance();
   const { pushNotification } = useRealTimeNotification();
   const navigate = useNavigate();
@@ -49,7 +51,10 @@ export const useVoiceCommands = (onTriggerEmergencyStop?: () => void) => {
 
   const pushNotificationRef = useRef(pushNotification);
   pushNotificationRef.current = pushNotification;
+  const recordVoiceHistoryRef = useRef(recordVoiceCommandHistory);
+  recordVoiceHistoryRef.current = recordVoiceCommandHistory;
   const burstTimerRef = useRef<number | null>(null);
+  const lastDispatchStartedAtRef = useRef<number | null>(null);
   const isListeningRef = useRef<boolean>(false);
 
   const scheduleWaveformReturn = useCallback((delayMs: number) => {
@@ -79,6 +84,9 @@ export const useVoiceCommands = (onTriggerEmergencyStop?: () => void) => {
       stopVoiceBriefing,
       setVoiceRefModalOpen,
       onTriggerEmergencyStopModal: onTriggerEmergencyStop,
+      onUnlockSecret: (secretId: string) => {
+        discoverGameSecret(secretId);
+      },
     }),
     [
       engageSafeguardMode,
@@ -93,6 +101,7 @@ export const useVoiceCommands = (onTriggerEmergencyStop?: () => void) => {
       stopVoiceBriefing,
       setVoiceRefModalOpen,
       onTriggerEmergencyStop,
+      discoverGameSecret,
     ]
   );
 
@@ -124,6 +133,11 @@ export const useVoiceCommands = (onTriggerEmergencyStop?: () => void) => {
         }));
       },
       onResult: (result) => {
+        const started = lastDispatchStartedAtRef.current;
+        const durationMs = started !== null ? Math.max(4, Math.round(performance.now() - started)) : 12;
+        lastDispatchStartedAtRef.current = null;
+        recordVoiceHistoryRef.current(result, durationMs);
+
         // Trigger immediate confirmation toast via RealTimeNotificationService
         pushNotificationRef.current(mapVoiceCommandToToastPayload(result));
 
@@ -174,6 +188,7 @@ export const useVoiceCommands = (onTriggerEmergencyStop?: () => void) => {
         };
       }
       setState(prev => ({ ...prev, waveformMode: 'COMMAND_BURST' }));
+      lastDispatchStartedAtRef.current = typeof performance !== 'undefined' ? performance.now() : null;
       return commanderRef.current.executeTranscript(rawTranscript);
     },
     []

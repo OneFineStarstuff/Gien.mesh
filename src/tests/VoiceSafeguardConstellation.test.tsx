@@ -9,6 +9,8 @@ import { GovernanceStacksPage } from '../pages/GovernanceStacksPage.tsx';
 import { D3SystemicRiskGraph } from '../components/charts/D3SystemicRiskGraph.tsx';
 
 vi.mock('../firebase.ts', () => ({
+  auth: null,
+  db: null,
   probeFirestoreEndpoint: vi.fn().mockResolvedValue(false),
   isFirestoreNetworkPaused: vi.fn().mockReturnValue(true),
 }));

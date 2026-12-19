@@ -185,6 +185,7 @@ describe('Trust Backbone, EU AI Act / DORA Tooltip, Hotkeys, Print Export & Doss
       )
     );
 
+    fireEvent.click(screen.getByTestId('header-utilities-menu-btn'));
     const exportBtn = screen.getByTestId('header-export-pdf');
     fireEvent.click(exportBtn);
     expect(printSpy).toHaveBeenCalledTimes(1);

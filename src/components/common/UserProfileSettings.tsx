@@ -15,6 +15,8 @@ import {
   CheckCircle2,
   Lock,
   AlertTriangle,
+  Cloud,
+  LogIn,
 } from 'lucide-react';
 
 export interface UserProfileSettingsProps {
@@ -67,6 +69,9 @@ export const UserProfileSettings: React.FC<UserProfileSettingsProps> = ({
     userProfileSettingsOpen,
     setUserProfileSettingsOpen,
     logStakeholderActivity,
+    cloudUserEmail,
+    cloudSyncStatus,
+    signInToCloudSync,
   } = useGovernance();
 
   const isModalOpen = propIsOpen !== undefined ? propIsOpen : userProfileSettingsOpen;
@@ -203,6 +208,31 @@ export const UserProfileSettings: React.FC<UserProfileSettingsProps> = ({
 
         {/* Form Body */}
         <form onSubmit={handleSave} className="p-6 space-y-5 overflow-y-auto text-xs">
+          {/* Cloud Firestore Sync Strip */}
+          <div
+            data-testid="profile-cloud-sync-bar"
+            className="p-3 rounded-xl bg-gray-900/70 border border-gray-800 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]"
+          >
+            <div className="flex items-center gap-2 text-gray-300">
+              <Cloud size={14} className={cloudUserEmail ? 'text-emerald-400' : 'text-indigo-400'} />
+              <span>
+                {cloudUserEmail
+                  ? `Cloud Sync: ${cloudSyncStatus === 'OFFLINE_CACHE' ? 'Offline Cache' : 'Synced'} (${cloudUserEmail})`
+                  : 'Local Cache Mode — Sign in with Google to sync profile & clearance to Cloud Firestore'}
+              </span>
+            </div>
+            {!cloudUserEmail && (
+              <button
+                type="button"
+                onClick={() => void signInToCloudSync()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px] transition-colors"
+              >
+                <LogIn size={12} />
+                <span>Sign In to Sync</span>
+              </button>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label htmlFor="ups-delegate-name" className="text-[11px] font-mono text-gray-300 block">

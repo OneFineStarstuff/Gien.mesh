@@ -96,7 +96,7 @@ export const VoiceCommandIndicator: React.FC<VoiceCommandIndicatorProps> = ({
               </span>
               <Mic size={14} className="text-red-400" />
               <VoiceWaveformVisualizer mode={waveformMode} variant="compact" isListening={isListening} />
-              <span className="hidden xl:inline text-red-300 font-semibold">
+              <span className="hidden 2xl:inline text-red-300 font-semibold">
                 Listening...
               </span>
             </>
@@ -106,7 +106,7 @@ export const VoiceCommandIndicator: React.FC<VoiceCommandIndicatorProps> = ({
               {(waveformMode === 'CONFIRMED' || waveformMode === 'COMMAND_BURST') && (
                 <VoiceWaveformVisualizer mode={waveformMode} variant="compact" isListening={false} />
               )}
-              <span className="hidden xl:inline">Voice Control</span>
+              <span className="hidden 2xl:inline">Voice Control</span>
             </>
           )}
         </button>
@@ -117,7 +117,7 @@ export const VoiceCommandIndicator: React.FC<VoiceCommandIndicatorProps> = ({
             type="button"
             data-testid="voice-console-toggle-btn"
             onClick={() => setConsoleOpen(prev => !prev)}
-            className={`p-1.5 rounded-lg border transition-colors ${
+            className={`hidden sm:inline-flex p-1.5 rounded-lg border transition-colors ${
               consoleOpen
                 ? 'bg-indigo-600/25 text-indigo-300 border-indigo-500/50'
                 : 'bg-gray-900 text-gray-400 hover:text-indigo-300 border-gray-800'
@@ -135,7 +135,7 @@ export const VoiceCommandIndicator: React.FC<VoiceCommandIndicatorProps> = ({
           type="button"
           data-testid="voice-ref-modal-btn"
           onClick={() => setVoiceRefModalOpen(true)}
-          className="p-1.5 rounded-lg bg-gray-900 text-gray-400 hover:text-indigo-400 border border-gray-800 transition-colors"
+          className="hidden sm:inline-flex p-1.5 rounded-lg bg-gray-900 text-gray-400 hover:text-indigo-400 border border-gray-800 transition-colors"
           title="Voice Command Reference & Controls Guide"
           aria-label="View voice commands reference guide"
         >

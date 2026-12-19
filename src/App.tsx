@@ -52,6 +52,9 @@ const ComplianceScannerPage = lazy(() =>
 const AuditLogsPage = lazy(() =>
   import('./pages/AuditLogsPage.tsx').then(m => ({ default: m.AuditLogsPage }))
 );
+const GovernanceGamePage = lazy(() =>
+  import('./pages/GovernanceGamePage.tsx').then(m => ({ default: m.GovernanceGamePage }))
+);
 
 const RouteLoadingFallback: React.FC = () => (
   <div className="p-8 flex items-center justify-center min-h-[260px] text-xs font-mono text-gray-400">
@@ -94,6 +97,7 @@ const AppContent: React.FC = () => {
             <Route path="/submission-packages" element={<SubmissionPackagesPage />} />
             <Route path="/long-horizon" element={<LongHorizonPage />} />
             <Route path="/audit-logs" element={<AuditLogsPage />} />
+            <Route path="/governance-game" element={<GovernanceGamePage />} />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
         </Suspense>

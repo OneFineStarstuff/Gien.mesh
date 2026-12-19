@@ -1,9 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRiskConstellationGraph, DOMAIN_CLUSTERS } from './riskConstellationGraph';
+import {
+  buildRiskConstellationGraph,
+  DOMAIN_CLUSTERS,
+  SECTOR_CLUSTERS,
+  COMPLIANCE_TIER_CLUSTERS,
+  getClusterCatalogForMode,
+} from './riskConstellationGraph';
 import { RISK_INDICES_DATA } from '../data/mockData';
 
-test('buildRiskConstellationGraph includes all 12 risk indices, 10 control domains, contagion weights, and contributing factors', () => {
+test('buildRiskConstellationGraph includes all 12 risk indices, 10 control domains, contagion weights, and dynamic cluster metadata', () => {
   const graph = buildRiskConstellationGraph(RISK_INDICES_DATA);
 
   const indexNodes = graph.nodes.filter(n => n.type === 'INDEX');
@@ -17,7 +23,14 @@ test('buildRiskConstellationGraph includes all 12 risk indices, 10 control domai
     assert.ok(found, `Missing index node ${symbol}`);
     assert.ok(found.contributingFactors.length >= 2, `Expected contributing factors for ${symbol}`);
     assert.ok(found.clusterId in DOMAIN_CLUSTERS);
+    assert.ok(found.sectorId in SECTOR_CLUSTERS);
+    assert.ok(found.complianceTierId in COMPLIANCE_TIER_CLUSTERS);
   }
+
+  assert.equal(getClusterCatalogForMode('NONE').length, 0);
+  assert.equal(getClusterCatalogForMode('DOMAIN').length, 4);
+  assert.equal(getClusterCatalogForMode('SECTOR').length, 4);
+  assert.equal(getClusterCatalogForMode('COMPLIANCE_TIER').length, 3);
 
   const contagionLinks = graph.links.filter(l => l.edgeKind === 'CONTAGION');
   assert.ok(contagionLinks.length >= 8);
@@ -25,3 +38,4 @@ test('buildRiskConstellationGraph includes all 12 risk indices, 10 control domai
     assert.ok(link.weight >= 0.25 && link.weight <= 0.99);
   }
 });
+

@@ -82,6 +82,40 @@ import {
   dispatchBreachesToWebhooks,
   validateWebhookEndpointInput,
 } from '../utils/webhookDispatcher.ts';
+import {
+  GameScoreState,
+  applyChoiceAnswer,
+  applySecretDiscovery,
+  resetGameState,
+  loadGameScoreState,
+  saveGameScoreState,
+} from '../utils/governanceGameEngine.ts';
+import {
+  VoiceCommandHistoryEntry,
+  createVoiceHistoryEntry,
+  appendVoiceHistoryEntry,
+  loadVoiceCommandHistory,
+  saveVoiceCommandHistory,
+} from '../utils/voiceCommandHistory.ts';
+import { VoiceCommandExecutionResult } from '../utils/voiceCommander.ts';
+import {
+  CloudSyncState,
+  fetchGameScoreFromCloud,
+  fetchRecentAuditEventsFromCloud,
+  fetchUserProfileFromCloud,
+  saveGameScoreToCloud,
+  saveUserProfileToCloud,
+  subscribeFirebaseAuthState,
+  triggerOperatorSignIn,
+  triggerOperatorSignOut,
+  writeAuditEventToCloud,
+} from '../services/firestoreSyncService.ts';
+import {
+  CloudAuditEventType,
+  CloudAuditStatus,
+  mapCloudAuditToRegulatoryEvent,
+  mergeCloudAndLocalGameScore,
+} from '../utils/firestorePayloads.ts';
 
 export type ThemeMode = 'dark' | 'light' | 'system';
 
@@ -271,7 +305,54 @@ interface GovernanceContextType {
     source?: 'HEADER_EMERGENCY_STOP' | 'VOICE_COMMAND' | 'AUTOMATED'
   ) => void;
   disarmSafeguardMode: () => void;
+  pqcLedgerLocked: boolean;
+  agentDriftHalted: boolean;
+  haltAutonomousAgentDrift: (reason?: string) => void;
+  togglePqcLedgerLockdown: (lock?: boolean) => void;
   exportOscalBundle: () => void;
+
+  // Game Score Tracking System (starts at 0, increments on correct choices & secrets)
+  gameScoreState: GameScoreState;
+  submitGameChoice: (
+    questionId: string,
+    optionId: string
+  ) => { isCorrect: boolean; pointsAwarded: number; rationale: string };
+  discoverGameSecret: (
+    secretId: string
+  ) => { newlyDiscovered: boolean; pointsAwarded: number; codename?: string };
+  resetGameScore: () => void;
+
+  // VoiceCommand History Drawer & Execution Audit Log
+  voiceCommandHistory: VoiceCommandHistoryEntry[];
+  voiceHistoryDrawerOpen: boolean;
+  setVoiceHistoryDrawerOpen: (open: boolean) => void;
+  recordVoiceCommandHistory: (
+    result: VoiceCommandExecutionResult,
+    executionTimeMs?: number
+  ) => VoiceCommandHistoryEntry;
+  clearVoiceCommandHistory: () => void;
+
+  // Cloud Firestore Persistence & Operator Auth State
+  cloudAuthReady: boolean;
+  cloudUserUid: string | null;
+  cloudUserEmail: string | null;
+  cloudSyncStatus: CloudSyncState;
+  cloudAuthError: string | null;
+  signInToCloudSync: () => Promise<boolean>;
+  signOutFromCloudSync: () => Promise<void>;
+  persistAuditEventToCloud: (input: {
+    id?: string;
+    eventType: CloudAuditEventType;
+    controlDomainId: string;
+    frameworkShortCode: string;
+    status: CloudAuditStatus;
+    rationale: string;
+    pqcDigest?: string;
+  }) => Promise<void>;
+
+  // End-to-End Breach -> Containment -> Audit -> Signed OSCAL 1.2.3 Pipeline Drawer
+  breachPipelineOpen: boolean;
+  setBreachPipelineOpen: (open: boolean) => void;
 }
 
 const INITIAL_CROSS_SECTOR_RISKS: CrossSectorRisk[] = [
@@ -546,6 +627,12 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     'HEADER_EMERGENCY_STOP' | 'VOICE_COMMAND' | 'AUTOMATED' | null
   >(null);
   const [safeguardReason, setSafeguardReason] = useState<string | null>(null);
+  const [pqcLedgerLocked, setPqcLedgerLocked] = useState(false);
+  const [agentDriftHalted, setAgentDriftHalted] = useState(false);
+  const pqcLedgerLockedRef = React.useRef(false);
+  const agentDriftHaltedRef = React.useRef(false);
+  pqcLedgerLockedRef.current = pqcLedgerLocked;
+  agentDriftHaltedRef.current = agentDriftHalted;
   
   // Stakeholder Profile & Local Preferences state (with localStorage persistence)
   const [preferences, setPreferencesState] = useState<StakeholderPreferences>(() => {
@@ -836,6 +923,32 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         }
         return next;
       });
+      if (cloudUserUidRef.current) {
+        const eventTypeMap: Partial<Record<RegulatoryAuditAction, CloudAuditEventType>> = {
+          OSCAL_FULL_SCAN: 'OSCAL_VALIDATION',
+          OSCAL_REMEDIATION: 'COMPLIANCE_SCAN',
+          IAC_REGO_SCAN: 'REGO_GATE_PASS',
+          REGO_EVALUATION: 'REGO_GATE_PASS',
+          MATRIX_FILTER: 'STATUS_OVERRIDE',
+          POLICY_CHANGE: 'USER_ACTION',
+        };
+        const statusMap: Record<NonNullable<typeof event.outcome>, CloudAuditStatus> = {
+          PASSED: 'VERIFIED',
+          WARNING: 'PARTIAL',
+          FAILED: 'NON_COMPLIANT',
+          RECORDED: 'SEALED',
+        };
+        void writeAuditEventToCloud(cloudUserUidRef.current, {
+          id: nextId,
+          eventType: eventTypeMap[event.action] || 'USER_ACTION',
+          controlDomainId: event.target.slice(0, 32) || 'CD-01',
+          frameworkShortCode: event.source.slice(0, 64) || 'GIEN-MESH',
+          status: statusMap[event.outcome || 'RECORDED'],
+          operatorRole: state.role,
+          rationale: event.summary,
+          pqcDigest: nextEvent.merkleDigest,
+        });
+      }
     },
     [personaMetadata, state.role]
   );
@@ -1280,6 +1393,7 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setSafeguardEngagedAt(null);
     setSafeguardTriggerSource(null);
     setSafeguardReason(null);
+    setAgentDriftHalted(false);
     setState(prev => ({
       ...prev,
       computeMode: 'BASELINE',
@@ -1441,13 +1555,56 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       if (typeof document !== 'undefined' && document.hidden) return;
       setLastTickTimestamp(nowStr);
       setLiveRiskIndices(prev => stepRiskIndices(prev));
-      setLiveAgents(prev => stepAutonomousAgents(prev));
+      if (!agentDriftHaltedRef.current) {
+        setLiveAgents(prev => stepAutonomousAgents(prev));
+      }
       setCrossSectorRisks(prev => stepCrossSectorRisks(prev));
-      setPqcLedgerTelemetry(prev => stepPqcLedgerTelemetry(prev));
+      if (!pqcLedgerLockedRef.current) {
+        setPqcLedgerTelemetry(prev => stepPqcLedgerTelemetry(prev));
+      }
     }, streamingSpeed);
 
     return () => service.stop();
   }, [isStreaming, streamingSpeed]);
+
+  const haltAutonomousAgentDrift = useCallback(
+    (reason = 'Executive MFA directive halted autonomous agent drift') => {
+      setAgentDriftHalted(true);
+      setLiveAgents(prev =>
+        prev.map(agent => ({
+          ...agent,
+          containmentStatus: 'QUARANTINED',
+        }))
+      );
+      logRegulatoryInteraction({
+        source: 'SYSTEMIC_RISK',
+        action: 'POLICY_CHANGE',
+        target: 'ASA-01..12 DRIFT HALT',
+        outcome: 'WARNING',
+        summary: reason,
+      });
+    },
+    [logRegulatoryInteraction]
+  );
+
+  const togglePqcLedgerLockdown = useCallback(
+    (lock?: boolean) => {
+      setPqcLedgerLocked(prev => {
+        const next = typeof lock === 'boolean' ? lock : !prev;
+        logRegulatoryInteraction({
+          source: 'SYSTEMIC_RISK',
+          action: 'POLICY_CHANGE',
+          target: 'PQC-WORM-LEDGER',
+          outcome: next ? 'WARNING' : 'PASSED',
+          summary: next
+            ? 'PQC WORM ledger locked in read-only freeze via Executive MFA control panel.'
+            : 'PQC WORM ledger read-only freeze released; append sealing resumed.',
+        });
+        return next;
+      });
+    },
+    [logRegulatoryInteraction]
+  );
 
   // 60-second Mock Endpoint Systemic Risk Polling Service
   const liveIndicesRef = React.useRef<RiskIndexItem[]>(liveRiskIndices);
@@ -1637,6 +1794,252 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     };
   }, [liveRiskIndices, appendWebhookDeliveries]);
 
+  // Game Score Tracking System (persisted in localStorage + Firestore when signed in, starts at 0)
+  const [gameScoreState, setGameScoreState] = useState<GameScoreState>(() => loadGameScoreState());
+  const gameScoreRef = React.useRef<GameScoreState>(gameScoreState);
+  gameScoreRef.current = gameScoreState;
+
+  // Cloud Firestore Persistence & Operator Auth State
+  const [cloudAuthReady, setCloudAuthReady] = useState(false);
+  const [cloudUserUid, setCloudUserUid] = useState<string | null>(null);
+  const [cloudUserEmail, setCloudUserEmail] = useState<string | null>(null);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncState>('SIGNED_OUT');
+  const [cloudAuthError, setCloudAuthError] = useState<string | null>(null);
+  const [breachPipelineOpen, setBreachPipelineOpen] = useState(false);
+  const cloudUserUidRef = React.useRef<string | null>(null);
+  cloudUserUidRef.current = cloudUserUid;
+  const profileSyncReadyRef = React.useRef<boolean>(false);
+
+  const persistAuditEventToCloud = useCallback(
+    async (input: {
+      id?: string;
+      eventType: CloudAuditEventType;
+      controlDomainId: string;
+      frameworkShortCode: string;
+      status: CloudAuditStatus;
+      rationale: string;
+      pqcDigest?: string;
+    }) => {
+      if (!cloudUserUidRef.current) return;
+      setCloudSyncStatus('SYNCING');
+      const res = await writeAuditEventToCloud(cloudUserUidRef.current, {
+        ...input,
+        operatorRole: state.role,
+      });
+      setCloudSyncStatus(res.offline ? 'OFFLINE_CACHE' : res.ok ? 'SYNCED' : 'ERROR');
+    },
+    [state.role]
+  );
+
+  // Hydrate profile, score, and recent WORM audit events on Firebase Auth state change
+  useEffect(() => {
+    const unsubscribe = subscribeFirebaseAuthState(({ authReady, user }) => {
+      setCloudAuthReady(authReady);
+      if (!user) {
+        setCloudUserUid(null);
+        setCloudUserEmail(null);
+        setCloudSyncStatus('SIGNED_OUT');
+        profileSyncReadyRef.current = false;
+        return;
+      }
+
+      setCloudUserUid(user.uid);
+      setCloudUserEmail(user.email || user.displayName || user.uid);
+      setCloudAuthError(null);
+      setCloudSyncStatus('SYNCING');
+
+      void (async () => {
+        try {
+          const [cloudProfile, cloudScore, cloudAudits] = await Promise.all([
+            fetchUserProfileFromCloud(user.uid),
+            fetchGameScoreFromCloud(user.uid),
+            fetchRecentAuditEventsFromCloud(user.uid, 30),
+          ]);
+
+          if (!isMountedRef.current) return;
+
+          if (cloudProfile) {
+            setState(prev => ({ ...prev, role: cloudProfile.activeRole }));
+            setPersonaMetadata(prev => {
+              const updated = {
+                ...prev,
+                [cloudProfile.activeRole]: {
+                  ...prev[cloudProfile.activeRole],
+                  delegateName: cloudProfile.delegateName,
+                  organization: cloudProfile.organization,
+                  institutionCode: cloudProfile.institutionCode,
+                  sectoralAuthority: cloudProfile.sectoralAuthority,
+                  clearanceLevel: cloudProfile.clearanceLevel,
+                },
+              };
+              try {
+                localStorage.setItem(
+                  `gien_persona_metadata_${cloudProfile.activeRole}`,
+                  JSON.stringify(updated[cloudProfile.activeRole])
+                );
+              } catch {
+                // ignore
+              }
+              return updated;
+            });
+            setTheme(cloudProfile.theme);
+            setSimulationMode(cloudProfile.simulationMode);
+            setIsPollingEnabled(cloudProfile.telemetryPolling);
+          }
+
+          if (cloudScore) {
+            const merged = mergeCloudAndLocalGameScore(gameScoreRef.current, cloudScore);
+            gameScoreRef.current = merged;
+            setGameScoreState(merged);
+            saveGameScoreState(merged);
+          }
+
+          if (cloudAudits.length > 0) {
+            setRegulatoryAuditLog(prev => {
+              const existingIds = new Set(prev.map(item => item.id));
+              const mapped = cloudAudits
+                .filter(c => !existingIds.has(c.id))
+                .map(c =>
+                  mapCloudAuditToRegulatoryEvent(
+                    c,
+                    user.displayName || user.email || 'Authenticated Operator',
+                    'CLOUD-FIRESTORE'
+                  )
+                );
+              if (mapped.length === 0) return prev;
+              const combined = [...mapped, ...prev].slice(0, 100);
+              try {
+                localStorage.setItem('gien_regulatory_audit_log', JSON.stringify(combined));
+              } catch {
+                // ignore
+              }
+              return combined;
+            });
+          }
+
+          profileSyncReadyRef.current = true;
+          setCloudSyncStatus('SYNCED');
+        } catch {
+          if (isMountedRef.current) {
+            profileSyncReadyRef.current = true;
+            setCloudSyncStatus('OFFLINE_CACHE');
+          }
+        }
+      })();
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  // Debounced sync of active UserProfileDoc when role, metadata, theme, or polling changes
+  useEffect(() => {
+    if (!cloudUserUid || !profileSyncReadyRef.current) return;
+    const activeMeta = personaMetadata[state.role] || DEFAULT_PERSONA_METADATA[state.role];
+
+    const timer = setTimeout(() => {
+      void saveUserProfileToCloud(cloudUserUid, {
+        activeRole: state.role,
+        clearanceLevel: activeMeta?.clearanceLevel || 'UNRESTRICTED_SUPERVISORY',
+        delegateName: activeMeta?.delegateName || 'Supervisory Operator',
+        organization: activeMeta?.organization || activeMeta?.institutionCode || 'GIEN-NODE',
+        institutionCode: activeMeta?.institutionCode || 'GIEN-NODE',
+        sectoralAuthority: activeMeta?.sectoralAuthority || 'Global Prudential AI Directorate',
+        theme,
+        simulationMode,
+        telemetryPolling: isPollingEnabled,
+      }).then(res => {
+        if (!isMountedRef.current) return;
+        if (res.offline) setCloudSyncStatus('OFFLINE_CACHE');
+        else if (res.ok) setCloudSyncStatus('SYNCED');
+      });
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [cloudUserUid, state.role, personaMetadata, theme, simulationMode, isPollingEnabled]);
+
+  const signInToCloudSync = useCallback(async (): Promise<boolean> => {
+    setCloudAuthError(null);
+    const res = await triggerOperatorSignIn();
+    if (!res.user) {
+      if (res.errorMessage) setCloudAuthError(res.errorMessage);
+      return false;
+    }
+    return true;
+  }, []);
+
+  const signOutFromCloudSync = useCallback(async (): Promise<void> => {
+    await triggerOperatorSignOut();
+    setCloudUserUid(null);
+    setCloudUserEmail(null);
+    setCloudSyncStatus('SIGNED_OUT');
+  }, []);
+
+  const submitGameChoice = useCallback((questionId: string, optionId: string) => {
+    const outcome = applyChoiceAnswer(gameScoreRef.current, questionId, optionId);
+    gameScoreRef.current = outcome.nextState;
+    setGameScoreState(outcome.nextState);
+    saveGameScoreState(outcome.nextState);
+    if (cloudUserUidRef.current) {
+      void saveGameScoreToCloud(cloudUserUidRef.current, outcome.nextState);
+    }
+    return {
+      isCorrect: outcome.isCorrect,
+      pointsAwarded: outcome.pointsAwarded,
+      rationale: outcome.rationale,
+    };
+  }, []);
+
+  const discoverGameSecret = useCallback((secretId: string) => {
+    const outcome = applySecretDiscovery(gameScoreRef.current, secretId);
+    if (outcome.newlyDiscovered) {
+      gameScoreRef.current = outcome.nextState;
+      setGameScoreState(outcome.nextState);
+      saveGameScoreState(outcome.nextState);
+      if (cloudUserUidRef.current) {
+        void saveGameScoreToCloud(cloudUserUidRef.current, outcome.nextState);
+      }
+    }
+    return {
+      newlyDiscovered: outcome.newlyDiscovered,
+      pointsAwarded: outcome.pointsAwarded,
+      codename: outcome.secret?.codename,
+    };
+  }, []);
+
+  const resetGameScore = useCallback(() => {
+    const fresh = resetGameState();
+    gameScoreRef.current = fresh;
+    setGameScoreState(fresh);
+    saveGameScoreState(fresh);
+    if (cloudUserUidRef.current) {
+      void saveGameScoreToCloud(cloudUserUidRef.current, fresh);
+    }
+  }, []);
+
+  // VoiceCommand History Drawer state & persistence
+  const [voiceHistoryDrawerOpen, setVoiceHistoryDrawerOpen] = useState(false);
+  const [voiceCommandHistory, setVoiceCommandHistory] = useState<VoiceCommandHistoryEntry[]>(() =>
+    loadVoiceCommandHistory()
+  );
+
+  const recordVoiceCommandHistory = useCallback(
+    (result: VoiceCommandExecutionResult, executionTimeMs = 14): VoiceCommandHistoryEntry => {
+      const entry = createVoiceHistoryEntry(result, new Date().toISOString(), executionTimeMs);
+      setVoiceCommandHistory(prev => {
+        const next = appendVoiceHistoryEntry(prev, entry);
+        saveVoiceCommandHistory(next);
+        return next;
+      });
+      return entry;
+    },
+    []
+  );
+
+  const clearVoiceCommandHistory = useCallback(() => {
+    setVoiceCommandHistory([]);
+    saveVoiceCommandHistory([]);
+  }, []);
+
   // Global hotkeys (including Ctrl+K / Ctrl+D / custom bindings) are dispatched
   // inside AppContent (under Router) so navigation bindings execute smoothly.
 
@@ -1798,7 +2201,30 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         safeguardReason,
         engageSafeguardMode,
         disarmSafeguardMode,
+        pqcLedgerLocked,
+        agentDriftHalted,
+        haltAutonomousAgentDrift,
+        togglePqcLedgerLockdown,
         exportOscalBundle,
+        gameScoreState,
+        submitGameChoice,
+        discoverGameSecret,
+        resetGameScore,
+        voiceCommandHistory,
+        voiceHistoryDrawerOpen,
+        setVoiceHistoryDrawerOpen,
+        recordVoiceCommandHistory,
+        clearVoiceCommandHistory,
+        cloudAuthReady,
+        cloudUserUid,
+        cloudUserEmail,
+        cloudSyncStatus,
+        cloudAuthError,
+        signInToCloudSync,
+        signOutFromCloudSync,
+        persistAuditEventToCloud,
+        breachPipelineOpen,
+        setBreachPipelineOpen,
       }}
     >
       {children}

@@ -146,6 +146,7 @@ describe('Dashboard CSV, Navigator, System Status, Export Report, and Scenario S
       </MemoryRouter>
     );
 
+    fireEvent.click(screen.getByTestId('header-utilities-menu-btn'));
     const exportBtn = screen.getByTestId('header-export-pdf');
     expect(exportBtn.textContent).toContain('Export Report');
     fireEvent.click(exportBtn);

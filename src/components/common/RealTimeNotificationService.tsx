@@ -520,7 +520,7 @@ export const RealTimeNotificationService: React.FC = () => {
   if (mergedToasts.length === 0) return null;
 
   return (
-    <div className="fixed bottom-16 right-4 z-[98] flex flex-col gap-2 max-w-sm w-full max-h-[calc(100vh-5rem)] overflow-y-auto pr-1 font-sans pointer-events-none">
+    <div className="fixed bottom-16 right-4 z-[54] flex flex-col gap-2 max-w-sm w-full max-h-[calc(100vh-5rem)] overflow-y-auto pr-1 font-sans pointer-events-none">
       {mergedToasts.map(toast => {
         const isCritical = toast.severity === 'CRITICAL';
         const isWarning = toast.severity === 'WARNING';
