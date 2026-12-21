@@ -186,6 +186,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   };
 
   const isSidebarCompact = sidebarCollapsed && !( !sidebarPinned && sidebarHovered );
+  const [headerTickerExpanded, setHeaderTickerExpanded] = useState(false);
   const [connectivityState, setConnectivityState] = useState<'LIVE' | 'SIMULATED' | 'OFFLINE'>(() => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'OFFLINE';
     return isFirestoreNetworkPaused() ? 'SIMULATED' : 'LIVE';
@@ -501,9 +502,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
       {/* Main Content Area */}
       <div className="print-root-unlock flex-1 min-w-0 flex flex-col overflow-x-clip overflow-y-hidden">
-        {/* Top Real-Time Systemic Risk Alert Ticker Bar */}
-        <AppShellRiskTickerBar />
-        {/* Top Header (Single Compact Supervisory Row) */}
+        {/* Top Header (Single Compact Supervisory Row — stacked banners collapsed into toggle menu) */}
         <header className="no-print h-14 border-b border-gray-800/80 bg-gray-950/95 px-3 sm:px-4 lg:px-5 flex items-center justify-between gap-2 shrink-0 relative z-30">
           <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
             <button
@@ -581,6 +580,23 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   </span>
                 )}
               </span>
+              <button
+                type="button"
+                data-testid="header-toggle-ticker-btn"
+                aria-expanded={headerTickerExpanded}
+                onClick={() => setHeaderTickerExpanded(prev => !prev)}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-mono font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  headerTickerExpanded
+                    ? 'bg-indigo-600/25 text-indigo-200 border-indigo-400/60'
+                    : activeAlertsCount > 0 || state.globalAlerts > 0
+                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 hover:bg-amber-500/25'
+                    : 'bg-gray-900 text-gray-300 border-gray-800 hover:border-gray-700'
+                }`}
+                title="Expand or collapse the supervisory risk ticker & threshold alert banners"
+              >
+                <Activity size={11} className="shrink-0" />
+                <span className="hidden sm:inline">{headerTickerExpanded ? 'Hide Ticker' : 'Ticker'}</span>
+              </button>
             </div>
           </div>
 
@@ -921,6 +937,20 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
                     <button
                       type="button"
+                      data-testid="utilities-toggle-ticker-btn"
+                      aria-pressed={headerTickerExpanded}
+                      onClick={() => {
+                        setHeaderTickerExpanded(prev => !prev);
+                        setUtilitiesMenuOpen(false);
+                      }}
+                      className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-800 text-gray-200 border border-gray-800 text-[11px]"
+                    >
+                      <Activity size={12} className="text-cyan-400" />
+                      <span>{headerTickerExpanded ? 'Collapse Risk Ticker & Banners' : 'Expand Risk Ticker & Banners'}</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => {
                         setUtilitiesMenuOpen(false);
                         setWalkthroughOpen(true);
@@ -1102,7 +1132,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           </div>
         )}
 
-        {/* Automated Systemic Risk Threshold Breach Global Banner */}
+        {/* Collapsible Secondary Status Banner (Expanded via compact header toggle or Utilities menu) */}
+        {headerTickerExpanded && (
+          <div data-testid="header-expanded-banner-tray" className="shrink-0">
+            <AppShellRiskTickerBar />
+          </div>
+        )}
+
+        {/* Automated Systemic Risk Threshold Breach Global Banner (renders null when nominal) */}
         <GlobalThresholdAlertBanner />
 
         {/* Page Content Viewport */}

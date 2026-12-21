@@ -40,6 +40,7 @@ describe('Top Alert Ticker, Spring Telemetry Dials, OLS Regression Modal, Compli
       </MotionConfig>
     );
 
+    fireEvent.click(screen.getByTestId('header-toggle-ticker-btn'));
     const ticker = screen.getByTestId('appshell-risk-alert-ticker');
     expect(ticker).toBeTruthy();
     expect(screen.getByTestId('telemetry-spring-dials')).toBeTruthy();

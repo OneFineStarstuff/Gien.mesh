@@ -239,7 +239,8 @@ describe('Platform Enhancements Integration Suite', () => {
       </MemoryRouter>
     );
 
-    // Launch end-to-end pipeline directly from the top Risk Ticker bar
+    // Expand collapsible Risk Ticker bar from streamlined header, then launch end-to-end pipeline
+    fireEvent.click(screen.getByTestId('header-toggle-ticker-btn'));
     fireEvent.click(screen.getByTestId('ticker-breach-to-oscal-btn'));
     const pipelineDrawer = screen.getByTestId('breach-to-oscal-drawer');
     expect(pipelineDrawer).toBeTruthy();

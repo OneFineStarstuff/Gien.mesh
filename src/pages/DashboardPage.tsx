@@ -68,6 +68,8 @@ import { DashboardNavigator } from '../components/dashboard/DashboardNavigator.t
 import { ActiveGovernanceOperationsFeed } from '../components/dashboard/ActiveGovernanceOperationsFeed.tsx';
 import { ExecutiveComplianceSummary } from '../components/dashboard/ExecutiveComplianceSummary.tsx';
 import { AlertRuleBuilder } from '../components/dashboard/AlertRuleBuilder.tsx';
+import { WebSocketConnectionBadge } from '../components/common/WebSocketConnectionBadge.tsx';
+import { RegulatorySearchGroundingPanel } from '../components/compliance/RegulatorySearchGroundingPanel.tsx';
 import { exportDashboardToPdf, downloadTelemetryJsonReport } from '../utils/pdfExportUtil.ts';
 import { triggerTelemetryCsvDownload } from '../utils/csvTelemetryExport.ts';
 import { runOscalScan } from '../utils/oscalScanner.ts';
@@ -206,6 +208,7 @@ export const DashboardPage: React.FC = () => {
             </h1>
             <StatusBadge status="NOMINAL" pulse size="sm" />
             <ZkVerificationBadge telemetry={pqcLedgerTelemetry} />
+            <WebSocketConnectionBadge compact />
           </div>
           <p className="text-xs lg:text-sm text-gray-400 font-mono mt-1">
             24-Hour Evaluation Window: <span className="text-white font-semibold">{state.evaluationWindow}</span> | Governance Mesh: <span className="text-indigo-400 font-bold">{state.phase}</span>
@@ -910,6 +913,9 @@ export const DashboardPage: React.FC = () => {
       {viewMode === 'FULL' && (
         <StakeholderActivityLog maxItems={25} />
       )}
+
+      {/* Real-Time Regulatory Search Grounding Panel (NIST & EU AI Act) */}
+      <RegulatorySearchGroundingPanel />
 
       {/* Filing Reference Block */}
       <div className="p-4 bg-gray-950 border border-gray-800 rounded-xl font-mono text-xs text-gray-400 space-y-2">

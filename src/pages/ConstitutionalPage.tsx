@@ -5,6 +5,7 @@ import {
 } from '../data/mockData.ts';
 import { ALL_CONSTITUTIONAL_INVARIANTS } from '../utils/tlaInvariantSandbox.ts';
 import { ConstitutionalInvariantSandbox } from '../components/constitutional/ConstitutionalInvariantSandbox.tsx';
+import { TlaFormalVerificationVisualizer } from '../components/constitutional/TlaFormalVerificationVisualizer.tsx';
 import { StatusBadge } from '../components/common/StatusBadge.tsx';
 import { ProgressBar } from '../components/common/ProgressBar.tsx';
 import { CodeBlock } from '../components/common/CodeBlock.tsx';
@@ -99,9 +100,10 @@ export const ConstitutionalPage: React.FC = () => {
         </button>
       </div>
 
-      {/* TAB 1: Constitutional Invariants + Interactive Sandbox */}
+      {/* TAB 1: Constitutional Invariants + TLA+ State Visualizer + Interactive Sandbox */}
       {activeTab === 'INVARIANTS' && (
         <div className="space-y-6">
+          <TlaFormalVerificationVisualizer />
           <ConstitutionalInvariantSandbox />
 
           <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 p-4 bg-gray-900 border border-gray-800 rounded-xl">

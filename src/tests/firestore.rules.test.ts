@@ -312,4 +312,15 @@ describe('Firestore Security Rules Blueprint & Dirty Dozen Verification', () => 
     expect(evaluateUserProfileWrite(verifiedAuth, 'operator-01', validProfilePayload)).toBe('ALLOW');
     expect(evaluateGameScoreWrite(verifiedAuth, 'operator-01', validGameScorePayload)).toBe('ALLOW');
   });
+
+  it('synchronizes /risk_thresholds/{uid} across blueprint and firestore.rules with strict numeric bounds', () => {
+    const blueprintRaw = fs.readFileSync(path.resolve('firebase-blueprint.json'), 'utf8');
+    const rulesRaw = fs.readFileSync(path.resolve('firestore.rules'), 'utf8');
+    expect(blueprintRaw).toContain('"/risk_thresholds/{uid}"');
+    expect(blueprintRaw).toContain('"RiskThresholdConfigDoc"');
+    expect(rulesRaw).toContain('match /risk_thresholds/{uid}');
+    expect(rulesRaw).toContain('function isValidRiskThresholdDoc(data)');
+    expect(rulesRaw).toContain('data.sSysMaxDelta24h <= 0.5');
+    expect(rulesRaw).toContain('data.pDoomMaxDelta24h <= 0.01');
+  });
 });

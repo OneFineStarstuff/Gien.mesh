@@ -102,10 +102,15 @@ import {
   CloudSyncState,
   fetchGameScoreFromCloud,
   fetchRecentAuditEventsFromCloud,
+  fetchRiskThresholdsFromCloud,
   fetchUserProfileFromCloud,
   saveGameScoreToCloud,
+  saveRiskThresholdsToCloud,
   saveUserProfileToCloud,
   subscribeFirebaseAuthState,
+  subscribeGameScoreFromCloud,
+  subscribeRecentAuditEventsFromCloud,
+  subscribeRiskThresholdsFromCloud,
   triggerOperatorSignIn,
   triggerOperatorSignOut,
   writeAuditEventToCloud,
@@ -113,11 +118,13 @@ import {
 import {
   CloudAuditEventType,
   CloudAuditStatus,
+  cloudPayloadToTrajectoryThresholds,
   mapCloudAuditToRegulatoryEvent,
   mergeCloudAndLocalGameScore,
 } from '../utils/firestorePayloads.ts';
 
 export type ThemeMode = 'dark' | 'light' | 'system';
+export type TelemetryWsStatus = 'CONNECTED' | 'CONNECTING' | 'FALLBACK_SIMULATED' | 'DISCONNECTED';
 
 export interface CrossSectorRisk {
   sector: string;
@@ -308,8 +315,15 @@ interface GovernanceContextType {
   pqcLedgerLocked: boolean;
   agentDriftHalted: boolean;
   haltAutonomousAgentDrift: (reason?: string) => void;
+  quarantineAgent: (agentId: string, reason?: string) => void;
   togglePqcLedgerLockdown: (lock?: boolean) => void;
   exportOscalBundle: () => void;
+
+  // Live Telemetry WebSocket Connection Status & Retry
+  wsStatus: TelemetryWsStatus;
+  wsRetryCount: number;
+  wsLastMessageUtc: string;
+  reconnectTelemetrySocket: () => void;
 
   // Game Score Tracking System (starts at 0, increments on correct choices & secrets)
   gameScoreState: GameScoreState;
@@ -1032,6 +1046,13 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         outcome: 'RECORDED',
         summary: `Updated 24h trajectory drift limits: S_sys Δ≤${next.s_sys.maxDelta24h} (+${next.s_sys.maxPctIncrease24h}%), p(doom) Δ≤${next.p_doom.maxDelta24h} (+${next.p_doom.maxPctIncrease24h}%).`,
       });
+      if (cloudUserUidRef.current) {
+        void saveRiskThresholdsToCloud(cloudUserUidRef.current, next).then(res => {
+          if (!isMountedRef.current) return;
+          if (res.offline) setCloudSyncStatus('OFFLINE_CACHE');
+          else if (res.ok) setCloudSyncStatus('SYNCED');
+        });
+      }
     },
     [logRegulatoryInteraction]
   );
@@ -1050,6 +1071,15 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       outcome: 'RECORDED',
       summary: 'Reset 24h risk trajectory drift thresholds to statutory Protocol SGR-028 defaults.',
     });
+    if (cloudUserUidRef.current) {
+      void saveRiskThresholdsToCloud(cloudUserUidRef.current, DEFAULT_TRAJECTORY_THRESHOLDS).then(
+        res => {
+          if (!isMountedRef.current) return;
+          if (res.offline) setCloudSyncStatus('OFFLINE_CACHE');
+          else if (res.ok) setCloudSyncStatus('SYNCED');
+        }
+      );
+    }
   }, [logRegulatoryInteraction]);
   
   // Global Simulation Mode Branding State
@@ -1587,6 +1617,32 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [logRegulatoryInteraction]
   );
 
+  const quarantineAgent = useCallback(
+    (agentId: string, reason = 'Manual containment action from real-time system alert stream') => {
+      setLiveAgents(prev =>
+        prev.map(agent =>
+          agent.id === agentId
+            ? {
+                ...agent,
+                containmentStatus: 'QUARANTINED',
+                driftDelta: Number(Math.min(agent.driftDelta, 0.019).toFixed(3)),
+                interventions24h: agent.interventions24h + 1,
+                lastAttestation: new Date().toISOString().slice(11, 19) + ' UTC',
+              }
+            : agent
+        )
+      );
+      logRegulatoryInteraction({
+        source: 'SYSTEMIC_RISK',
+        action: 'POLICY_CHANGE',
+        target: `AGENT-CONTAINMENT::${agentId}`,
+        outcome: 'WARNING',
+        summary: reason,
+      });
+    },
+    [logRegulatoryInteraction]
+  );
+
   const togglePqcLedgerLockdown = useCallback(
     (lock?: boolean) => {
       setPqcLedgerLocked(prev => {
@@ -1605,6 +1661,82 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     },
     [logRegulatoryInteraction]
   );
+
+  // Live Telemetry WebSocket Status & Retry Probe (honest graceful fallback on desktop preview)
+  const [wsStatus, setWsStatus] = useState<TelemetryWsStatus>('CONNECTING');
+  const [wsRetryCount, setWsRetryCount] = useState<number>(0);
+  const [wsLastMessageUtc, setWsLastMessageUtc] = useState<string>(() =>
+    new Date().toISOString().slice(11, 19) + ' UTC'
+  );
+  const wsProbeTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const runTelemetrySocketProbe = useCallback((isManualRetry: boolean) => {
+    if (typeof window === 'undefined') return;
+    if (isManualRetry) {
+      setWsRetryCount(prev => prev + 1);
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setWsStatus('DISCONNECTED');
+      return;
+    }
+
+    setWsStatus('CONNECTING');
+    if (wsProbeTimerRef.current !== null) {
+      clearTimeout(wsProbeTimerRef.current);
+      wsProbeTimerRef.current = null;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3500);
+
+    void fetch('/api/telemetry-snapshot', { method: 'GET', signal: controller.signal })
+      .then(res => {
+        clearTimeout(timeoutId);
+        if (!isMountedRef.current) return;
+        const ts = new Date().toISOString().slice(11, 19) + ' UTC';
+        setWsLastMessageUtc(ts);
+        if (res.ok) {
+          setWsStatus('CONNECTED');
+        } else {
+          setWsStatus('FALLBACK_SIMULATED');
+        }
+      })
+      .catch(() => {
+        clearTimeout(timeoutId);
+        if (!isMountedRef.current) return;
+        setWsLastMessageUtc(new Date().toISOString().slice(11, 19) + ' UTC');
+        setWsStatus(
+          typeof navigator !== 'undefined' && navigator.onLine === false
+            ? 'DISCONNECTED'
+            : 'FALLBACK_SIMULATED'
+        );
+      });
+  }, []);
+
+  const reconnectTelemetrySocket = useCallback(() => {
+    runTelemetrySocketProbe(true);
+  }, [runTelemetrySocketProbe]);
+
+  useEffect(() => {
+    runTelemetrySocketProbe(false);
+    const handleOnline = () => runTelemetrySocketProbe(false);
+    const handleOffline = () => setWsStatus('DISCONNECTED');
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      if (wsProbeTimerRef.current !== null) {
+        clearTimeout(wsProbeTimerRef.current);
+      }
+    };
+  }, [runTelemetrySocketProbe]);
+
+  useEffect(() => {
+    if (wsStatus === 'CONNECTED' || wsStatus === 'FALLBACK_SIMULATED') {
+      setWsLastMessageUtc(new Date().toISOString().slice(11, 19) + ' UTC');
+    }
+  }, [lastTickTimestamp, wsStatus]);
 
   // 60-second Mock Endpoint Systemic Risk Polling Service
   const liveIndicesRef = React.useRef<RiskIndexItem[]>(liveRiskIndices);
@@ -1831,9 +1963,22 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [state.role]
   );
 
-  // Hydrate profile, score, and recent WORM audit events on Firebase Auth state change
+  // Hydrate & attach real-time onSnapshot listeners for profile, score, risk thresholds, and WORM audit events
   useEffect(() => {
-    const unsubscribe = subscribeFirebaseAuthState(({ authReady, user }) => {
+    let activeUnsubs: Array<() => void> = [];
+    const cleanupSubscriptions = () => {
+      for (const unsub of activeUnsubs) {
+        try {
+          unsub();
+        } catch {
+          // ignore cleanup errors
+        }
+      }
+      activeUnsubs = [];
+    };
+
+    const unsubscribeAuth = subscribeFirebaseAuthState(({ authReady, user }) => {
+      cleanupSubscriptions();
       setCloudAuthReady(authReady);
       if (!user) {
         setCloudUserUid(null);
@@ -1848,12 +1993,46 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       setCloudAuthError(null);
       setCloudSyncStatus('SYNCING');
 
+      const operatorLabel = user.displayName || user.email || 'Authenticated Operator';
+
+      const applyCloudAudits = (
+        cloudAudits: Awaited<ReturnType<typeof fetchRecentAuditEventsFromCloud>>
+      ) => {
+        if (!cloudAudits.length) return;
+        setRegulatoryAuditLog(prev => {
+          const existingIds = new Set(prev.map(item => item.id));
+          const mapped = cloudAudits
+            .filter(c => !existingIds.has(c.id))
+            .map(c =>
+              mapCloudAuditToRegulatoryEvent(c, operatorLabel, 'CLOUD-FIRESTORE')
+            );
+          if (mapped.length === 0) return prev;
+          const combined = [...mapped, ...prev].slice(0, 100);
+          try {
+            localStorage.setItem('gien_regulatory_audit_log', JSON.stringify(combined));
+          } catch {
+            // ignore
+          }
+          return combined;
+        });
+      };
+
+      const applyCloudThresholds = (
+        raw: Awaited<ReturnType<typeof fetchRiskThresholdsFromCloud>>
+      ) => {
+        const parsed = cloudPayloadToTrajectoryThresholds(raw);
+        if (!parsed) return;
+        setTrajectoryThresholds(parsed);
+        saveTrajectoryThresholds(parsed);
+      };
+
       void (async () => {
         try {
-          const [cloudProfile, cloudScore, cloudAudits] = await Promise.all([
+          const [cloudProfile, cloudScore, cloudAudits, cloudThresholds] = await Promise.all([
             fetchUserProfileFromCloud(user.uid),
             fetchGameScoreFromCloud(user.uid),
             fetchRecentAuditEventsFromCloud(user.uid, 30),
+            fetchRiskThresholdsFromCloud(user.uid),
           ]);
 
           if (!isMountedRef.current) return;
@@ -1894,27 +2073,50 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             saveGameScoreState(merged);
           }
 
-          if (cloudAudits.length > 0) {
-            setRegulatoryAuditLog(prev => {
-              const existingIds = new Set(prev.map(item => item.id));
-              const mapped = cloudAudits
-                .filter(c => !existingIds.has(c.id))
-                .map(c =>
-                  mapCloudAuditToRegulatoryEvent(
-                    c,
-                    user.displayName || user.email || 'Authenticated Operator',
-                    'CLOUD-FIRESTORE'
-                  )
-                );
-              if (mapped.length === 0) return prev;
-              const combined = [...mapped, ...prev].slice(0, 100);
-              try {
-                localStorage.setItem('gien_regulatory_audit_log', JSON.stringify(combined));
-              } catch {
-                // ignore
-              }
-              return combined;
-            });
+          applyCloudAudits(cloudAudits);
+          applyCloudThresholds(cloudThresholds);
+
+          // Attach real-time onSnapshot listeners (read-only updates, never write inside callbacks)
+          if (isMountedRef.current) {
+            activeUnsubs = [
+              subscribeGameScoreFromCloud(
+                user.uid,
+                liveScore => {
+                  if (!isMountedRef.current) return;
+                  const merged = mergeCloudAndLocalGameScore(gameScoreRef.current, liveScore);
+                  gameScoreRef.current = merged;
+                  setGameScoreState(merged);
+                  saveGameScoreState(merged);
+                  setCloudSyncStatus('SYNCED');
+                },
+                () => {
+                  if (isMountedRef.current) setCloudSyncStatus('OFFLINE_CACHE');
+                }
+              ),
+              subscribeRecentAuditEventsFromCloud(
+                user.uid,
+                liveAudits => {
+                  if (!isMountedRef.current) return;
+                  applyCloudAudits(liveAudits);
+                  setCloudSyncStatus('SYNCED');
+                },
+                30,
+                () => {
+                  if (isMountedRef.current) setCloudSyncStatus('OFFLINE_CACHE');
+                }
+              ),
+              subscribeRiskThresholdsFromCloud(
+                user.uid,
+                liveThresholds => {
+                  if (!isMountedRef.current) return;
+                  applyCloudThresholds(liveThresholds);
+                  setCloudSyncStatus('SYNCED');
+                },
+                () => {
+                  if (isMountedRef.current) setCloudSyncStatus('OFFLINE_CACHE');
+                }
+              ),
+            ];
           }
 
           profileSyncReadyRef.current = true;
@@ -1928,7 +2130,10 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       })();
     });
 
-    return () => unsubscribe();
+    return () => {
+      cleanupSubscriptions();
+      unsubscribeAuth();
+    };
   }, []);
 
   // Debounced sync of active UserProfileDoc when role, metadata, theme, or polling changes
@@ -2204,8 +2409,13 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         pqcLedgerLocked,
         agentDriftHalted,
         haltAutonomousAgentDrift,
+        quarantineAgent,
         togglePqcLedgerLockdown,
         exportOscalBundle,
+        wsStatus,
+        wsRetryCount,
+        wsLastMessageUtc,
+        reconnectTelemetrySocket,
         gameScoreState,
         submitGameChoice,
         discoverGameSecret,

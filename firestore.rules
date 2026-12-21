@@ -265,6 +265,47 @@ service cloud.firestore {
         && data.rankTitle.size() <= 64;
     }
 
+    // Strict Schema Blueprint Validator for RiskThresholdConfigDoc (/risk_thresholds/{uid})
+    function isValidRiskThresholdDoc(data) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'sSysMaxDelta24h',
+          'sSysMaxPctIncrease24h',
+          'pDoomMaxDelta24h',
+          'pDoomMaxPctIncrease24h',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'sSysMaxDelta24h',
+          'sSysMaxPctIncrease24h',
+          'pDoomMaxDelta24h',
+          'pDoomMaxPctIncrease24h',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerUid is string
+        && data.ownerUid.size() >= 1
+        && data.ownerUid.size() <= 128
+        && data.ownerUid == request.auth.uid
+        && data.sSysMaxDelta24h is number
+        && data.sSysMaxDelta24h > 0.0
+        && data.sSysMaxDelta24h <= 0.5
+        && data.sSysMaxPctIncrease24h is number
+        && data.sSysMaxPctIncrease24h > 0.0
+        && data.sSysMaxPctIncrease24h <= 500.0
+        && data.pDoomMaxDelta24h is number
+        && data.pDoomMaxDelta24h > 0.0
+        && data.pDoomMaxDelta24h <= 0.01
+        && data.pDoomMaxPctIncrease24h is number
+        && data.pDoomMaxPctIncrease24h > 0.0
+        && data.pDoomMaxPctIncrease24h <= 500.0;
+    }
+
     // WORM Compliance Audit Storage (/audit_logs/{eventId})
     match /audit_logs/{eventId} {
       allow get: if isSignedIn()
@@ -399,6 +440,44 @@ service cloud.firestore {
             && incoming().discoveredSecretIds.size() == 0
           )
         );
+
+      allow delete: if false;
+    }
+
+    // Custom 24-Hour Systemic Risk Trajectory Thresholds (/risk_thresholds/{uid})
+    match /risk_thresholds/{uid} {
+      allow get: if isSignedIn()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && existing().ownerUid == request.auth.uid;
+
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isVerifiedUser()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidRiskThresholdDoc(incoming())
+        && incoming().id == uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isVerifiedUser()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidRiskThresholdDoc(incoming())
+        && incoming().id == uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'sSysMaxDelta24h',
+          'sSysMaxPctIncrease24h',
+          'pDoomMaxDelta24h',
+          'pDoomMaxPctIncrease24h',
+          'updatedAt'
+        ]);
 
       allow delete: if false;
     }

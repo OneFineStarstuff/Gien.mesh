@@ -14,6 +14,8 @@ import { RAGStressTest } from '../components/compliance/RAGStressTest.tsx';
 import { GlobalSystemicRiskMap } from '../components/charts/GlobalSystemicRiskMap.tsx';
 import { DetailDrawer } from '../components/common/DetailDrawer.tsx';
 import { RiskIndexLabel } from '../components/common/GlobalRiskIndexTooltip.tsx';
+import { WebSocketConnectionBadge } from '../components/common/WebSocketConnectionBadge.tsx';
+import { RealTimeSystemAlertStream } from '../components/risk/RealTimeSystemAlertStream.tsx';
 import { 
   Activity, 
   AlertTriangle, 
@@ -164,6 +166,8 @@ export const RiskIndicesPage: React.FC = () => {
 
         {/* Real-time Telemetry Controls */}
         <div className="flex flex-wrap items-center gap-3">
+          <WebSocketConnectionBadge />
+
           <div className="bg-gray-900 border border-gray-800 px-3 py-1.5 rounded-lg flex items-center gap-2 text-xs font-mono text-gray-300">
             <Activity size={14} className="text-indigo-400 animate-pulse" />
             <span>Sample: {lastTickTimestamp}</span>
@@ -257,6 +261,9 @@ export const RiskIndicesPage: React.FC = () => {
           </button>
         </div>
       )}
+
+      {/* Real-Time System Alert Stream (Breaches, p(doom) spikes, Agent drift + Containment) */}
+      <RealTimeSystemAlertStream />
 
       {/* Grid of All 12 Indices (Powered by Live Telemetry) */}
       <div>

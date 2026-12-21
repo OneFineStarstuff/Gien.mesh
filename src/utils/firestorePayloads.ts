@@ -4,6 +4,11 @@ import {
   createInitialGameState,
   getOperatorRank,
 } from './governanceGameEngine.ts';
+import {
+  DEFAULT_TRAJECTORY_THRESHOLDS,
+  TrajectoryThresholdConfig,
+  validateTrajectoryThresholds,
+} from './riskTrajectoryMonitor.ts';
 import { nextSequenceToken, seededHex } from './prng.ts';
 
 export const ALLOWED_ROLES: readonly Role[] = [
@@ -77,6 +82,15 @@ export interface CloudAuditEventPayload {
   operatorRole: string;
   rationale: string;
   pqcDigest: string;
+}
+
+export interface CloudRiskThresholdPayload {
+  id: string;
+  ownerUid: string;
+  sSysMaxDelta24h: number;
+  sSysMaxPctIncrease24h: number;
+  pDoomMaxDelta24h: number;
+  pDoomMaxPctIncrease24h: number;
 }
 
 const VALID_ID_RE = /^[a-zA-Z0-9_\-]+$/;
@@ -305,4 +319,73 @@ export function mapCloudAuditToRegulatoryEvent(
     summary: docData.rationale,
     merkleDigest: docData.pqcDigest,
   };
+}
+
+export function sanitizeRiskThresholdPayload(
+  uid: string,
+  config: TrajectoryThresholdConfig
+): CloudRiskThresholdPayload {
+  const safeUid = sanitizeFirestoreId(uid, 'USR');
+  const candidate = validateTrajectoryThresholds(config).valid
+    ? config
+    : DEFAULT_TRAJECTORY_THRESHOLDS;
+
+  const clampNum = (v: number, min: number, max: number, fallback: number): number => {
+    if (!Number.isFinite(v) || v <= 0) return fallback;
+    return Math.max(min, Math.min(max, v));
+  };
+
+  return {
+    id: safeUid,
+    ownerUid: uid,
+    sSysMaxDelta24h: Number(
+      clampNum(
+        candidate.s_sys.maxDelta24h,
+        0.001,
+        0.5,
+        DEFAULT_TRAJECTORY_THRESHOLDS.s_sys.maxDelta24h
+      ).toFixed(4)
+    ),
+    sSysMaxPctIncrease24h: Number(
+      clampNum(
+        candidate.s_sys.maxPctIncrease24h,
+        1,
+        500,
+        DEFAULT_TRAJECTORY_THRESHOLDS.s_sys.maxPctIncrease24h
+      ).toFixed(2)
+    ),
+    pDoomMaxDelta24h: Number(
+      clampNum(
+        candidate.p_doom.maxDelta24h,
+        0.000001,
+        0.01,
+        DEFAULT_TRAJECTORY_THRESHOLDS.p_doom.maxDelta24h
+      ).toFixed(6)
+    ),
+    pDoomMaxPctIncrease24h: Number(
+      clampNum(
+        candidate.p_doom.maxPctIncrease24h,
+        1,
+        500,
+        DEFAULT_TRAJECTORY_THRESHOLDS.p_doom.maxPctIncrease24h
+      ).toFixed(2)
+    ),
+  };
+}
+
+export function cloudPayloadToTrajectoryThresholds(
+  payload: Partial<CloudRiskThresholdPayload> | null | undefined
+): TrajectoryThresholdConfig | null {
+  if (!payload) return null;
+  const candidate: TrajectoryThresholdConfig = {
+    s_sys: {
+      maxDelta24h: Number(payload.sSysMaxDelta24h),
+      maxPctIncrease24h: Number(payload.sSysMaxPctIncrease24h),
+    },
+    p_doom: {
+      maxDelta24h: Number(payload.pDoomMaxDelta24h),
+      maxPctIncrease24h: Number(payload.pDoomMaxPctIncrease24h),
+    },
+  };
+  return validateTrajectoryThresholds(candidate).valid ? candidate : null;
 }

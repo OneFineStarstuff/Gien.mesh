@@ -346,6 +346,62 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "RiskThresholdConfigDoc": {
+      "title": "RiskThresholdConfigDoc",
+      "description": "Custom 24-hour systemic risk trajectory drift alert thresholds (S_sys and p(doom)) keyed strictly to authenticated operator UID.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Document identifier matching authenticated operator UID."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID owning this threshold configuration."
+        },
+        "sSysMaxDelta24h": {
+          "type": "number",
+          "description": "Maximum permitted 24h positive delta for S_sys (0 < x <= 0.5)."
+        },
+        "sSysMaxPctIncrease24h": {
+          "type": "number",
+          "description": "Maximum permitted 24h percentage increase for S_sys (0 < x <= 500)."
+        },
+        "pDoomMaxDelta24h": {
+          "type": "number",
+          "description": "Maximum permitted 24h positive delta for p(doom) (0 < x <= 0.01)."
+        },
+        "pDoomMaxPctIncrease24h": {
+          "type": "number",
+          "description": "Maximum permitted 24h percentage increase for p(doom) (0 < x <= 500)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned last update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "sSysMaxDelta24h",
+        "sSysMaxPctIncrease24h",
+        "pDoomMaxDelta24h",
+        "pDoomMaxPctIncrease24h",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -372,6 +428,12 @@
         "$ref": "#/entities/GameScoreDoc"
       },
       "description": "Sentinel Alignment Challenge score, streak, solved challenges, and secret discoveries keyed strictly by owner UID."
+    },
+    "/risk_thresholds/{uid}": {
+      "schema": {
+        "$ref": "#/entities/RiskThresholdConfigDoc"
+      },
+      "description": "Custom 24-hour systemic risk drift thresholds keyed strictly by owner UID for real-time cross-device sync."
     }
   }
 }

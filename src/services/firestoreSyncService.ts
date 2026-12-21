@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -15,14 +16,17 @@ import {
 import * as firebaseClient from '../firebase.ts';
 import { ClearanceLevel, Role } from '../types/index.ts';
 import { GameScoreState } from '../utils/governanceGameEngine.ts';
+import { TrajectoryThresholdConfig } from '../utils/riskTrajectoryMonitor.ts';
 import {
   CloudAuditEventPayload,
   CloudAuditEventType,
   CloudAuditStatus,
   CloudGameScorePayload,
+  CloudRiskThresholdPayload,
   CloudUserProfilePayload,
   sanitizeAuditEventPayload,
   sanitizeGameScorePayload,
+  sanitizeRiskThresholdPayload,
   sanitizeUserProfilePayload,
   SyncThemeMode,
 } from '../utils/firestorePayloads.ts';
@@ -343,5 +347,186 @@ export async function fetchRecentAuditEventsFromCloud(
     if (isOfflineNetworkMessage(error)) return [];
     safeReportError(error, 'list', path);
     return [];
+  }
+}
+
+export async function fetchRiskThresholdsFromCloud(
+  uid: string
+): Promise<CloudRiskThresholdPayload | null> {
+  const { isInitialized, db } = getFirebaseClients();
+  if (!isInitialized || !db || !uid) return null;
+  if (isNetworkPaused()) return null;
+
+  const docPath = `risk_thresholds/${uid}`;
+  try {
+    await safeEnsureOnline();
+    const snap = await getDoc(doc(db, 'risk_thresholds', uid));
+    if (!snap.exists()) return null;
+    return snap.data() as CloudRiskThresholdPayload;
+  } catch (error) {
+    if (isOfflineNetworkMessage(error)) return null;
+    safeReportError(error, 'get', docPath);
+    return null;
+  }
+}
+
+export async function saveRiskThresholdsToCloud(
+  uid: string,
+  config: TrajectoryThresholdConfig
+): Promise<{ ok: boolean; offline?: boolean }> {
+  const { isInitialized, auth, db } = getFirebaseClients();
+  if (!isInitialized || !auth || !db || !uid) return { ok: false, offline: true };
+  if (!auth.currentUser?.emailVerified) return { ok: false };
+  if (isNetworkPaused()) return { ok: false, offline: true };
+
+  const sanitized = sanitizeRiskThresholdPayload(uid, config);
+  const docRef = doc(db, 'risk_thresholds', sanitized.id);
+  const docPath = `risk_thresholds/${sanitized.id}`;
+
+  try {
+    await safeEnsureOnline();
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      await updateDoc(docRef, {
+        sSysMaxDelta24h: sanitized.sSysMaxDelta24h,
+        sSysMaxPctIncrease24h: sanitized.sSysMaxPctIncrease24h,
+        pDoomMaxDelta24h: sanitized.pDoomMaxDelta24h,
+        pDoomMaxPctIncrease24h: sanitized.pDoomMaxPctIncrease24h,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        ...sanitized,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return { ok: true };
+  } catch (error) {
+    if (isOfflineNetworkMessage(error)) {
+      return { ok: false, offline: true };
+    }
+    safeReportError(error, 'write', docPath);
+    return { ok: false };
+  }
+}
+
+/**
+ * Real-time Firestore listener for player game score (/game_scores/{uid}).
+ * Gated on initialized client and active UID; never writes back inside onSnapshot.
+ */
+export function subscribeGameScoreFromCloud(
+  uid: string,
+  onUpdate: (data: CloudGameScorePayload) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const { isInitialized, db } = getFirebaseClients();
+  if (!isInitialized || !db || !uid || isNetworkPaused()) {
+    return () => {};
+  }
+
+  const docPath = `game_scores/${uid}`;
+  try {
+    return onSnapshot(
+      doc(db, 'game_scores', uid),
+      snap => {
+        if (snap.exists()) {
+          onUpdate(snap.data() as CloudGameScorePayload);
+        }
+      },
+      err => {
+        if (!isOfflineNetworkMessage(err)) {
+          safeReportError(err, 'get', docPath);
+        }
+        onError?.(err);
+      }
+    );
+  } catch (err) {
+    onError?.(err);
+    return () => {};
+  }
+}
+
+/**
+ * Real-time Firestore listener for compliance audit logs (/audit_logs) scoped to ownerUid.
+ * Always bounded with limit(maxRows <= 50) for quota protection.
+ */
+export function subscribeRecentAuditEventsFromCloud(
+  uid: string,
+  onUpdate: (records: CloudAuditRecordWithTimestamp[]) => void,
+  maxRows = 30,
+  onError?: (err: unknown) => void
+): () => void {
+  const { isInitialized, db } = getFirebaseClients();
+  if (!isInitialized || !db || !uid || isNetworkPaused()) {
+    return () => {};
+  }
+
+  const path = 'audit_logs';
+  const boundedLimit = Math.max(1, Math.min(50, maxRows));
+  try {
+    const q = query(
+      collection(db, path),
+      where('ownerUid', '==', uid),
+      limit(boundedLimit)
+    );
+    return onSnapshot(
+      q,
+      snap => {
+        const records = snap.docs.map(d => {
+          const raw = d.data() as CloudAuditEventPayload & { createdAt?: unknown };
+          return {
+            ...raw,
+            id: d.id,
+            createdAtIso: timestampToIso(raw.createdAt),
+          };
+        });
+        onUpdate(records);
+      },
+      err => {
+        if (!isOfflineNetworkMessage(err)) {
+          safeReportError(err, 'list', path);
+        }
+        onError?.(err);
+      }
+    );
+  } catch (err) {
+    onError?.(err);
+    return () => {};
+  }
+}
+
+/**
+ * Real-time Firestore listener for custom risk thresholds (/risk_thresholds/{uid}).
+ */
+export function subscribeRiskThresholdsFromCloud(
+  uid: string,
+  onUpdate: (data: CloudRiskThresholdPayload) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const { isInitialized, db } = getFirebaseClients();
+  if (!isInitialized || !db || !uid || isNetworkPaused()) {
+    return () => {};
+  }
+
+  const docPath = `risk_thresholds/${uid}`;
+  try {
+    return onSnapshot(
+      doc(db, 'risk_thresholds', uid),
+      snap => {
+        if (snap.exists()) {
+          onUpdate(snap.data() as CloudRiskThresholdPayload);
+        }
+      },
+      err => {
+        if (!isOfflineNetworkMessage(err)) {
+          safeReportError(err, 'get', docPath);
+        }
+        onError?.(err);
+      }
+    );
+  } catch (err) {
+    onError?.(err);
+    return () => {};
   }
 }
