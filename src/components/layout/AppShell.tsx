@@ -76,6 +76,11 @@ import { ScannerAlertToast } from '../compliance/ScannerAlertToast.tsx';
 import { useVoiceCommands } from '../../hooks/useVoiceCommands.ts';
 import { CLEARANCE_LABELS, ROLES_CONFIG, canAccessRoute } from '../../utils/rbac.ts';
 import { computeNavHealthMap } from '../../utils/navHealthStatus.ts';
+import {
+  buildSanitizedAppConfigSnapshot,
+  fetchServerRateLimitPolicy,
+  triggerAppConfigJsonDownload,
+} from '../../utils/appConfigExport.ts';
 import { NavHealthDot } from './NavHealthDot.tsx';
 
 interface AppShellProps {
@@ -135,6 +140,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     signInToCloudSync,
     signOutFromCloudSync,
     setBreachPipelineOpen,
+    isStreaming,
+    streamingSpeed,
+    pqcLedgerLocked,
+    agentDriftHalted,
+    trajectoryThresholds,
+    webhookEndpoints,
   } = useGovernance();
 
   const [emergencyStopOpen, setEmergencyStopOpen] = useState(false);
@@ -1019,6 +1030,44 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                         <span>Export Report</span>
                       </button>
                     </div>
+                    <button
+                      type="button"
+                      data-testid="utilities-export-config-json-btn"
+                      onClick={() => {
+                        setUtilitiesMenuOpen(false);
+                        void (async () => {
+                          const rateLimitPolicy = await fetchServerRateLimitPolicy();
+                          const snapshot = buildSanitizedAppConfigSnapshot({
+                            state,
+                            theme,
+                            resolvedTheme,
+                            simulationMode,
+                            isPollingEnabled,
+                            isStreaming,
+                            streamingSpeedMs: streamingSpeed,
+                            safeguardMode,
+                            pqcLedgerLocked,
+                            agentDriftHalted,
+                            trajectoryThresholds,
+                            hotkeyConfig,
+                            personaMetadata,
+                            webhookEndpoints,
+                            cloudSync: {
+                              connected: Boolean(cloudUserUid),
+                              status: cloudSyncStatus,
+                            },
+                            rateLimitPolicy: rateLimitPolicy || undefined,
+                          });
+                          const filename = triggerAppConfigJsonDownload(snapshot);
+                          triggerExportToast('App Configuration & Environment', 'JSON', filename);
+                        })();
+                      }}
+                      className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-cyan-600/15 hover:bg-cyan-600/30 text-cyan-200 border border-cyan-500/40 text-[11px] font-semibold"
+                      title="Export sanitized application configuration and environment settings as JSON (secrets redacted)"
+                    >
+                      <Sliders size={12} className="text-cyan-400" />
+                      <span>Export App Config &amp; Env (JSON)</span>
+                    </button>
                   </div>
                 </div>
               )}

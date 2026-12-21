@@ -1,7 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { X, Download, FileJson, FileSpreadsheet, CheckCircle2, Archive } from 'lucide-react';
+import { X, Download, FileJson, FileSpreadsheet, CheckCircle2, Archive, Settings } from 'lucide-react';
 import { useGovernance } from '../../context/GovernanceContext.tsx';
 import { CONTROL_DOMAINS, SUPERVISORY_FILING_REF } from '../../data/mockData.ts';
+import {
+  buildSanitizedAppConfigSnapshot,
+  fetchServerRateLimitPolicy,
+  triggerAppConfigJsonDownload,
+} from '../../utils/appConfigExport.ts';
 
 type SnapshotSectionKey =
   | 'riskIndices'
@@ -23,9 +28,25 @@ export const ExportDataModal: React.FC = () => {
     stakeholderActivityLog,
     lastTickTimestamp,
     triggerExportToast,
+    theme,
+    resolvedTheme,
+    simulationMode,
+    isPollingEnabled,
+    isStreaming,
+    streamingSpeed,
+    safeguardMode,
+    pqcLedgerLocked,
+    agentDriftHalted,
+    trajectoryThresholds,
+    hotkeyConfig,
+    personaMetadata,
+    webhookEndpoints,
+    cloudUserUid,
+    cloudSyncStatus,
   } = useGovernance();
 
   const [format, setFormat] = useState<'JSON' | 'CSV'>('JSON');
+  const [exportingConfig, setExportingConfig] = useState(false);
   const [sections, setSections] = useState<Record<SnapshotSectionKey, boolean>>({
     riskIndices: true,
     agents: true,
@@ -233,6 +254,38 @@ export const ExportDataModal: React.FC = () => {
     setExportDataModalOpen(false);
   };
 
+  const handleExportAppConfig = async () => {
+    setExportingConfig(true);
+    try {
+      const rateLimitPolicy = await fetchServerRateLimitPolicy();
+      const snapshot = buildSanitizedAppConfigSnapshot({
+        state,
+        theme,
+        resolvedTheme,
+        simulationMode,
+        isPollingEnabled,
+        isStreaming,
+        streamingSpeedMs: streamingSpeed,
+        safeguardMode,
+        pqcLedgerLocked,
+        agentDriftHalted,
+        trajectoryThresholds,
+        hotkeyConfig,
+        personaMetadata,
+        webhookEndpoints,
+        cloudSync: {
+          connected: Boolean(cloudUserUid),
+          status: cloudSyncStatus,
+        },
+        rateLimitPolicy: rateLimitPolicy || undefined,
+      });
+      const filename = triggerAppConfigJsonDownload(snapshot);
+      triggerExportToast('App Configuration & Environment', 'JSON', filename);
+    } finally {
+      setExportingConfig(false);
+    }
+  };
+
   const sectionItems: { key: SnapshotSectionKey; label: string; count: string }[] = [
     { key: 'riskIndices', label: 'Systemic Risk Indices (12 Axes)', count: `${liveRiskIndices.length} records` },
     { key: 'agents', label: 'Autonomous Supervisory Agents', count: `${liveAgents.length} agents` },
@@ -381,6 +434,17 @@ export const ExportDataModal: React.FC = () => {
               className="px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-mono transition-colors"
             >
               Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExportAppConfig()}
+              disabled={exportingConfig}
+              data-testid="export-app-config-json-btn"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/35 disabled:opacity-50 text-cyan-200 border border-cyan-500/40 text-xs font-mono font-semibold transition-colors whitespace-nowrap"
+              title="Export sanitized application configuration, thresholds, hotkeys, and safe environment settings as JSON (secrets redacted)"
+            >
+              <Settings size={13} />
+              <span>{exportingConfig ? 'Exporting…' : 'Export Config (JSON)'}</span>
             </button>
             <button
               type="button"
