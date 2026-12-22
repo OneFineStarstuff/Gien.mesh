@@ -94,6 +94,12 @@ export function resolveRateLimitConfigFromEnv(
         maxRequestsPerWindow: scale(60, windowMultiplier),
         dailyQuota: scale(5000, dailyMultiplier),
       },
+      '/api/verify-gemini-key': {
+        endpoint: '/api/verify-gemini-key',
+        windowMs: defaultWindowMs,
+        maxRequestsPerWindow: scale(10, windowMultiplier),
+        dailyQuota: scale(100, dailyMultiplier),
+      },
     },
   };
 }

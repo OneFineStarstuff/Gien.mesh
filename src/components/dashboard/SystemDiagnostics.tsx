@@ -1,12 +1,96 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, Wifi, WifiOff, Gauge, Server, RefreshCw, ShieldCheck, History, Trash2, ChevronDown, ChevronUp } from 'lucide-react';
+import {
+  Activity,
+  Wifi,
+  WifiOff,
+  Gauge,
+  Server,
+  RefreshCw,
+  ShieldCheck,
+  History,
+  Trash2,
+  ChevronDown,
+  ChevronUp,
+  CheckCircle2,
+  AlertTriangle,
+  XCircle,
+  Database,
+} from 'lucide-react';
+import { doc, getDocFromServer } from 'firebase/firestore';
 import { useGovernance } from '../../context/GovernanceContext.tsx';
+import {
+  auth,
+  db,
+  isFirestoreNetworkPaused,
+  probeAuthEndpointReachable,
+  probeFirestoreEndpoint,
+} from '../../firebase.ts';
 import {
   CapturedErrorLogEntry,
   clearCapturedErrors,
   getCapturedErrors,
   subscribeErrorLogs,
 } from '../../utils/errorLogger.ts';
+
+type ServiceHealthState = 'UNCHECKED' | 'CHECKING' | 'ONLINE' | 'DEGRADED' | 'OFFLINE';
+
+interface DeepServiceCheck {
+  id: 'firebase-auth' | 'firestore' | 'api-telemetry' | 'api-rate-limit' | 'api-ai-key';
+  label: string;
+  target: string;
+  state: ServiceHealthState;
+  latencyMs: number | null;
+  detail: string;
+  checkedAtUtc: string | null;
+}
+
+const INITIAL_DEEP_CHECKS: DeepServiceCheck[] = [
+  {
+    id: 'firebase-auth',
+    label: 'Firebase Auth Gateway',
+    target: 'firebaseapp.com/__/auth/iframe',
+    state: 'UNCHECKED',
+    latencyMs: null,
+    detail: 'Click "Run Deep Connectivity Check" to probe Auth readiness and gateway reachability.',
+    checkedAtUtc: null,
+  },
+  {
+    id: 'firestore',
+    label: 'Cloud Firestore Database',
+    target: 'firestore.googleapis.com',
+    state: 'UNCHECKED',
+    latencyMs: null,
+    detail: 'Probes discovery endpoint and performs a single server read check on test/connection.',
+    checkedAtUtc: null,
+  },
+  {
+    id: 'api-telemetry',
+    label: 'Telemetry Snapshot API',
+    target: 'GET /api/telemetry-snapshot',
+    state: 'UNCHECKED',
+    latencyMs: null,
+    detail: 'Checks backend middleware responsiveness and JSON schema.',
+    checkedAtUtc: null,
+  },
+  {
+    id: 'api-rate-limit',
+    label: 'Rate-Limit & Quota API',
+    target: 'GET /api/rate-limit-status',
+    state: 'UNCHECKED',
+    latencyMs: null,
+    detail: 'Verifies active burst-window and daily UTC quota policies.',
+    checkedAtUtc: null,
+  },
+  {
+    id: 'api-ai-key',
+    label: 'Server AI Key Status API',
+    target: 'GET /api/verify-gemini-key',
+    state: 'UNCHECKED',
+    latencyMs: null,
+    detail: 'Checks whether server-side GEMINI_API_KEY is configured (zero quota consumed).',
+    checkedAtUtc: null,
+  },
+];
 
 export const SystemDiagnostics: React.FC<{ className?: string }> = ({ className = '' }) => {
   const {
@@ -29,6 +113,8 @@ export const SystemDiagnostics: React.FC<{ className?: string }> = ({ className 
   const [probeCount, setProbeCount] = useState(0);
   const [crashLogs, setCrashLogs] = useState<CapturedErrorLogEntry[]>(() => getCapturedErrors());
   const [crashHistoryOpen, setCrashHistoryOpen] = useState(false);
+  const [deepChecks, setDeepChecks] = useState<DeepServiceCheck[]>(INITIAL_DEEP_CHECKS);
+  const [runningDeepCheck, setRunningDeepCheck] = useState(false);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -99,6 +185,231 @@ export const SystemDiagnostics: React.FC<{ className?: string }> = ({ className 
     });
   };
 
+  const handleRunDeepConnectivityChecks = async () => {
+    setRunningDeepCheck(true);
+    setDeepChecks(prev => prev.map(item => ({ ...item, state: 'CHECKING' })));
+
+    const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const stamp = () => new Date().toISOString().slice(11, 19) + ' UTC';
+
+    const checkAuth = async (): Promise<DeepServiceCheck> => {
+      const t0 = nowMs();
+      try {
+        if (!isOnline) {
+          return {
+            id: 'firebase-auth',
+            label: 'Firebase Auth Gateway',
+            target: 'firebaseapp.com/__/auth/iframe',
+            state: 'OFFLINE',
+            latencyMs: 0,
+            detail: 'Browser reports offline state.',
+            checkedAtUtc: stamp(),
+          };
+        }
+        await auth.authStateReady();
+        const reachable = await probeAuthEndpointReachable(3000);
+        const signedInLabel = auth.currentUser?.email ? `Signed in (${auth.currentUser.email})` : 'Signed out';
+        return {
+          id: 'firebase-auth',
+          label: 'Firebase Auth Gateway',
+          target: 'firebaseapp.com/__/auth/iframe',
+          state: reachable ? 'ONLINE' : 'OFFLINE',
+          latencyMs: Math.max(1, Math.round(nowMs() - t0)),
+          detail: reachable ? `Auth gateway reachable · ${signedInLabel}` : 'Could not reach Firebase Auth iframe endpoint.',
+          checkedAtUtc: stamp(),
+        };
+      } catch (err) {
+        return {
+          id: 'firebase-auth',
+          label: 'Firebase Auth Gateway',
+          target: 'firebaseapp.com/__/auth/iframe',
+          state: 'DEGRADED',
+          latencyMs: Math.max(1, Math.round(nowMs() - t0)),
+          detail: err instanceof Error ? err.message : 'Auth readiness probe failed.',
+          checkedAtUtc: stamp(),
+        };
+      }
+    };
+
+    const checkFirestore = async (): Promise<DeepServiceCheck> => {
+      const t0 = nowMs();
+      try {
+        if (!isOnline) {
+          return {
+            id: 'firestore',
+            label: 'Cloud Firestore Database',
+            target: 'firestore.googleapis.com',
+            state: 'OFFLINE',
+            latencyMs: 0,
+            detail: 'Browser reports offline state.',
+            checkedAtUtc: stamp(),
+          };
+        }
+        const reachable = await probeFirestoreEndpoint(3500);
+        if (!reachable) {
+          return {
+            id: 'firestore',
+            label: 'Cloud Firestore Database',
+            target: 'firestore.googleapis.com',
+            state: 'OFFLINE',
+            latencyMs: Math.max(1, Math.round(nowMs() - t0)),
+            detail: 'Discovery endpoint unreachable; using local cache fallback.',
+            checkedAtUtc: stamp(),
+          };
+        }
+        if (isFirestoreNetworkPaused()) {
+          return {
+            id: 'firestore',
+            label: 'Cloud Firestore Database',
+            target: 'firestore.googleapis.com',
+            state: 'DEGRADED',
+            latencyMs: Math.max(1, Math.round(nowMs() - t0)),
+            detail: 'Endpoint reachable, Watch network paused after earlier timeout.',
+            checkedAtUtc: stamp(),
+          };
+        }
+        try {
+          await getDocFromServer(doc(db, 'test', 'connection'));
+          return {
+            id: 'firestore',
+            label: 'Cloud Firestore Database',
+            target: 'firestore.googleapis.com',
+            state: 'ONLINE',
+            latencyMs: Math.max(1, Math.round(nowMs() - t0)),
+            detail: 'Server read acknowledged cleanly.',
+            checkedAtUtc: stamp(),
+          };
+        } catch (err) {
+          const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+          if (msg.includes('permission') || msg.includes('insufficient')) {
+            return {
+              id: 'firestore',
+              label: 'Cloud Firestore Database',
+              target: 'firestore.googleapis.com',
+              state: 'ONLINE',
+              latencyMs: Math.max(1, Math.round(nowMs() - t0)),
+              detail: 'Backend reachable (security rules actively gating test/connection).',
+              checkedAtUtc: stamp(),
+            };
+          }
+          return {
+            id: 'firestore',
+            label: 'Cloud Firestore Database',
+            target: 'firestore.googleapis.com',
+            state: 'DEGRADED',
+            latencyMs: Math.max(1, Math.round(nowMs() - t0)),
+            detail: 'Discovery reachable, server document read timed out or offline.',
+            checkedAtUtc: stamp(),
+          };
+        }
+      } catch {
+        return {
+          id: 'firestore',
+          label: 'Cloud Firestore Database',
+          target: 'firestore.googleapis.com',
+          state: 'OFFLINE',
+          latencyMs: Math.max(1, Math.round(nowMs() - t0)),
+          detail: 'Firestore connectivity probe failed.',
+          checkedAtUtc: stamp(),
+        };
+      }
+    };
+
+    const checkApi = async (
+      id: DeepServiceCheck['id'],
+      label: string,
+      target: string,
+      url: string,
+      summarize: (data: Record<string, unknown>) => string
+    ): Promise<DeepServiceCheck> => {
+      const t0 = nowMs();
+      try {
+        const res = await fetch(url, { method: 'GET' });
+        const latencyMs = Math.max(1, Math.round(nowMs() - t0));
+        if (res.status === 429) {
+          return {
+            id,
+            label,
+            target,
+            state: 'DEGRADED',
+            latencyMs,
+            detail: 'HTTP 429 — Rate limit or daily quota reached.',
+            checkedAtUtc: stamp(),
+          };
+        }
+        if (!res.ok) {
+          return {
+            id,
+            label,
+            target,
+            state: 'OFFLINE',
+            latencyMs,
+            detail: `HTTP ${res.status} returned from endpoint.`,
+            checkedAtUtc: stamp(),
+          };
+        }
+        const json = (await res.json()) as Record<string, unknown>;
+        return {
+          id,
+          label,
+          target,
+          state: 'ONLINE',
+          latencyMs,
+          detail: summarize(json),
+          checkedAtUtc: stamp(),
+        };
+      } catch {
+        return {
+          id,
+          label,
+          target,
+          state: 'OFFLINE',
+          latencyMs: Math.max(1, Math.round(nowMs() - t0)),
+          detail: 'Endpoint unreachable (static preview or server stopped).',
+          checkedAtUtc: stamp(),
+        };
+      }
+    };
+
+    try {
+      const results = await Promise.all([
+        checkAuth(),
+        checkFirestore(),
+        checkApi(
+          'api-telemetry',
+          'Telemetry Snapshot API',
+          'GET /api/telemetry-snapshot',
+          '/api/telemetry-snapshot',
+          (d) => `HTTP 200 · Source: ${String(d.source || 'API')} (${String(d.timestampUtc || '')})`
+        ),
+        checkApi(
+          'api-rate-limit',
+          'Rate-Limit & Quota API',
+          'GET /api/rate-limit-status',
+          '/api/rate-limit-status',
+          (d) => {
+            const eps = d.endpoints;
+            const count = Array.isArray(eps) ? eps.length : eps && typeof eps === 'object' ? Object.keys(eps).length : 0;
+            return `HTTP 200 · Tracking ${count} endpoint quota policies`;
+          }
+        ),
+        checkApi(
+          'api-ai-key',
+          'Server AI Key Status API',
+          'GET /api/verify-gemini-key',
+          '/api/verify-gemini-key',
+          (d) =>
+            d.configured
+              ? `HTTP 200 · Server key configured (${String(d.status || 'READY')})`
+              : 'HTTP 200 · No server GEMINI_API_KEY configured (fallback active)'
+        ),
+      ]);
+      setDeepChecks(results);
+    } finally {
+      setRunningDeepCheck(false);
+    }
+  };
+
   const toPolyline = (values: number[], width = 120, height = 28) => {
     const min = Math.min(...values);
     const max = Math.max(...values);
@@ -147,15 +458,27 @@ export const SystemDiagnostics: React.FC<{ className?: string }> = ({ className 
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleRunProbe}
-          data-testid="diagnostics-ping-btn"
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-950 hover:bg-gray-800 text-cyan-300 border border-gray-700 hover:border-cyan-500/40 text-xs font-mono font-semibold transition-colors self-start sm:self-auto whitespace-nowrap shrink-0"
-        >
-          <RefreshCw size={13} />
-          <span>Run Latency Probe</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => void handleRunDeepConnectivityChecks()}
+            disabled={runningDeepCheck}
+            data-testid="diagnostics-deep-check-btn"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-mono font-semibold transition-colors whitespace-nowrap shrink-0"
+          >
+            <Database size={13} className={runningDeepCheck ? 'animate-pulse' : ''} />
+            <span>{runningDeepCheck ? 'Running Checks...' : 'Run Deep Connectivity Check'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleRunProbe}
+            data-testid="diagnostics-ping-btn"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-950 hover:bg-gray-800 text-cyan-300 border border-gray-700 hover:border-cyan-500/40 text-xs font-mono font-semibold transition-colors whitespace-nowrap shrink-0"
+          >
+            <RefreshCw size={13} />
+            <span>Run Latency Probe</span>
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 font-mono">
@@ -267,6 +590,74 @@ export const SystemDiagnostics: React.FC<{ className?: string }> = ({ className 
               {diagnostics.txProofRate.toFixed(1)} proofs/s
             </span>
           </div>
+        </div>
+      </div>
+
+      {/* Deep-Level Connectivity Diagnostics (Firebase, Firestore, Backend APIs) */}
+      <div
+        data-testid="diagnostics-service-checks"
+        className="rounded-xl bg-gray-950 border border-gray-800 p-4 space-y-3 font-mono text-xs"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-gray-200 font-bold">
+            <Database size={14} className="text-indigo-400" />
+            <span>Deep-Level Service Connectivity Matrix</span>
+          </div>
+          <span className="text-[10px] text-gray-400">
+            Firebase Auth · Cloud Firestore · Backend /api/* Middleware
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-2.5">
+          {deepChecks.map(check => {
+            const badgeClass =
+              check.state === 'ONLINE'
+                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                : check.state === 'DEGRADED'
+                ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                : check.state === 'OFFLINE'
+                ? 'bg-red-500/15 text-red-300 border-red-500/35'
+                : check.state === 'CHECKING'
+                ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35'
+                : 'bg-gray-900 text-gray-400 border-gray-800';
+
+            const StatusIcon =
+              check.state === 'ONLINE'
+                ? CheckCircle2
+                : check.state === 'DEGRADED'
+                ? AlertTriangle
+                : check.state === 'OFFLINE'
+                ? XCircle
+                : RefreshCw;
+
+            return (
+              <div
+                key={check.id}
+                data-testid={`diagnostics-check-${check.id}`}
+                className="p-3 rounded-lg bg-gray-900/90 border border-gray-800 space-y-1.5 flex flex-col justify-between"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-[11px] font-bold text-white truncate">
+                      {check.label}
+                    </span>
+                    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-bold shrink-0 ${badgeClass}`}>
+                      <StatusIcon size={10} className={check.state === 'CHECKING' ? 'animate-spin' : ''} />
+                      {check.state}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-cyan-400/90 truncate">{check.target}</div>
+                  <p className="text-[10px] font-sans text-gray-300 leading-snug">
+                    {check.detail}
+                  </p>
+                </div>
+                <div className="flex items-center justify-between text-[9px] text-gray-500 pt-1 border-t border-gray-800/80 tabular-nums">
+                  <span>{check.latencyMs !== null ? `${check.latencyMs} ms` : '—'}</span>
+                  <span>{check.checkedAtUtc || 'Not checked'}</span>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 

@@ -1,3 +1,5 @@
+import { PREDEFINED_INDEX_THRESHOLDS } from '../utils/riskThresholdMonitor.ts';
+
 export interface RunbookTaskSpec {
   taskId: string;
   loopName: string;
@@ -428,19 +430,22 @@ export interface SystemicIndex24hRow {
   subsystemNote: string;
 }
 
+const fmtCeiling = (id: string, decimals = 3): string =>
+  (PREDEFINED_INDEX_THRESHOLDS[id] ?? 0).toFixed(decimals);
+
 export const SYSTEMIC_TELEMETRY_12_INDICES: SystemicIndex24hRow[] = [
-  { symbol: 'S_sys', name: 'Composite Systemic Risk Index (Fictional)', simulatedValue: '0.242', ceiling: '0.350', delta24h: '+0.008', status: 'NOMINAL', subsystemNote: 'Aggregate planetary mesh risk below firebreak cap' },
-  { symbol: 'G-SRI', name: 'Global Systemic Risk Index (Fictional)', simulatedValue: '0.268', ceiling: '0.400', delta24h: '+0.011', status: 'NOMINAL', subsystemNote: 'Cross-border G-SIFI clearing & liquidity weighted' },
-  { symbol: 'C-SRI', name: 'Contagion Systemic Risk Index (Fictional)', simulatedValue: '0.194', ceiling: '0.300', delta24h: '+0.005', status: 'NOMINAL', subsystemNote: 'Synthetic derivative coupling under 80% optical throttle' },
-  { symbol: 'CGR-I', name: 'Compute Governance Risk Index (Fictional)', simulatedValue: '0.215', ceiling: '0.320', delta24h: '-0.004', status: 'NOMINAL', subsystemNote: 'RTEE SEV-SNP / TDX PCR attestation at 99.6%' },
-  { symbol: 'CCR-I', name: 'Cross-Chain / Cryptographic Continuity Risk (Fictional)', simulatedValue: '0.118', ceiling: '0.250', delta24h: '-0.009', status: 'NOMINAL', subsystemNote: 'NIST FIPS 203/204/205 hybrid & WORM-DAG verified' },
-  { symbol: 'G-SRI-VII', name: 'Phase VII Multi-Agent Mesh Risk (Fictional)', simulatedValue: '0.279', ceiling: '0.350', delta24h: '+0.014', status: 'NOMINAL', subsystemNote: 'EAIP delegation tokens scoped across 12 ASAs' },
-  { symbol: 'A-SRI', name: 'Autonomous Agentic Risk Index (Fictional)', simulatedValue: '0.312', ceiling: '0.350', delta24h: '+0.021', status: 'ELEVATED', subsystemNote: 'ASA-09 & ASA-12 elevated coupling monitored by OS-TASK-03' },
-  { symbol: 'P-SRI', name: 'Privacy & Provenance Risk Index (Fictional)', simulatedValue: '0.146', ceiling: '0.280', delta24h: '-0.003', status: 'NOMINAL', subsystemNote: 'Halo2-KZG privacy circuits & GDPR Art. 22 masking green' },
-  { symbol: 'p(doom)', name: 'Tail-Risk Probability Estimate (Fictional)', simulatedValue: '0.000420', ceiling: '0.001000', delta24h: '+0.000018', status: 'NOMINAL', subsystemNote: 'Within 24h trajectory cap (+0.000200 max)' },
-  { symbol: 'p(doom)_kernel', name: 'Kernel-Level Catastrophic Tail Estimator (Fictional)', simulatedValue: '0.000115', ceiling: '0.000500', delta24h: '+0.000004', status: 'NOMINAL', subsystemNote: 'CFE-1.0 TLA+ safety invariant lock active' },
-  { symbol: 'Δ_drift', name: 'Autonomous Agent Policy Drift Delta (Fictional)', simulatedValue: '0.032', ceiling: '0.040', delta24h: '+0.006', status: 'ELEVATED', subsystemNote: 'StaR-MoE variance σ = 0.02 (16 experts); ASA-12 throttled' },
-  { symbol: 'Δ_OSCAL', name: 'OSCAL 1.2.3 / OPA-Rego Baseline Diff (Fictional)', simulatedValue: '0.014', ceiling: '0.020', delta24h: '-0.005', status: 'NOMINAL', subsystemNote: 'v2.3.1 → v2.4.0 candidate bundle pinned via SHA-256' },
+  { symbol: 'S_sys', name: 'Composite Systemic Risk Index (Fictional)', simulatedValue: '0.242', ceiling: fmtCeiling('s_sys', 3), delta24h: '+0.008', status: 'NOMINAL', subsystemNote: 'Aggregate planetary mesh risk below firebreak cap' },
+  { symbol: 'G-SRI', name: 'Global Systemic Risk Index (Fictional)', simulatedValue: '0.268', ceiling: fmtCeiling('g_sri', 3), delta24h: '+0.011', status: 'NOMINAL', subsystemNote: 'Cross-border G-SIFI clearing & liquidity weighted' },
+  { symbol: 'C-SRI', name: 'Contagion Systemic Risk Index (Fictional)', simulatedValue: '0.194', ceiling: fmtCeiling('c_sri', 3), delta24h: '+0.005', status: 'NOMINAL', subsystemNote: 'Synthetic derivative coupling under 80% optical throttle' },
+  { symbol: 'CGR-I', name: 'Compute Governance Risk Index (Fictional)', simulatedValue: '0.215', ceiling: fmtCeiling('cgr_i', 3), delta24h: '-0.004', status: 'NOMINAL', subsystemNote: 'RTEE SEV-SNP / TDX PCR attestation at 99.6%' },
+  { symbol: 'CCR-I', name: 'Cross-Chain / Cryptographic Continuity Risk (Fictional)', simulatedValue: '0.118', ceiling: fmtCeiling('ccr_i', 3), delta24h: '-0.009', status: 'NOMINAL', subsystemNote: 'NIST FIPS 203/204/205 hybrid & WORM-DAG verified' },
+  { symbol: 'G-SRI-VII', name: 'Phase VII Multi-Agent Mesh Risk (Fictional)', simulatedValue: '0.279', ceiling: fmtCeiling('g_sri_vii', 3), delta24h: '+0.014', status: 'NOMINAL', subsystemNote: 'EAIP delegation tokens scoped across 12 ASAs' },
+  { symbol: 'A-SRI', name: 'Autonomous Agentic Risk Index (Fictional)', simulatedValue: '0.312', ceiling: fmtCeiling('a_sri', 3), delta24h: '+0.021', status: 'ELEVATED', subsystemNote: 'ASA-09 & ASA-12 elevated coupling monitored by OS-TASK-03' },
+  { symbol: 'P-SRI', name: 'Privacy & Provenance Risk Index (Fictional)', simulatedValue: '0.146', ceiling: fmtCeiling('p_sri', 3), delta24h: '-0.003', status: 'NOMINAL', subsystemNote: 'Halo2-KZG privacy circuits & GDPR Art. 22 masking green' },
+  { symbol: 'p(doom)', name: 'Tail-Risk Probability Estimate (Fictional)', simulatedValue: '0.000420', ceiling: fmtCeiling('p_doom', 6), delta24h: '+0.000018', status: 'NOMINAL', subsystemNote: 'Within 24h trajectory cap (+0.000200 max)' },
+  { symbol: 'p(doom)_kernel', name: 'Kernel-Level Catastrophic Tail Estimator (Fictional)', simulatedValue: '0.000041', ceiling: fmtCeiling('p_doom_kernel', 6), delta24h: '+0.000004', status: 'NOMINAL', subsystemNote: 'CFE-1.0 TLA+ safety invariant lock active' },
+  { symbol: 'Δ_drift', name: 'Autonomous Agent Policy Drift Delta (Fictional)', simulatedValue: '0.032', ceiling: fmtCeiling('delta_drift', 3), delta24h: '+0.006', status: 'ELEVATED', subsystemNote: 'StaR-MoE variance σ = 0.02 (16 experts); ASA-12 throttled' },
+  { symbol: 'Δ_OSCAL', name: 'OSCAL 1.2.3 / OPA-Rego Baseline Diff (Fictional)', simulatedValue: '0.014', ceiling: fmtCeiling('delta_oscal', 3), delta24h: '-0.005', status: 'NOMINAL', subsystemNote: 'v2.3.1 → v2.4.0 candidate bundle pinned via SHA-256' },
 ];
 
 export const CONTROL_SUBSYSTEM_24H_POSTURE = {

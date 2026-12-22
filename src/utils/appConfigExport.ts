@@ -50,7 +50,7 @@ export function redactSensitiveKeys<T>(value: T): T {
   }
   const output: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    if (SENSITIVE_KEY_PATTERN.test(k)) {
+    if (SENSITIVE_KEY_PATTERN.test(k) && !(typeof v === 'boolean' && /Included$/i.test(k))) {
       output[k] = '[REDACTED]';
     } else {
       output[k] = redactSensitiveKeys(v);
@@ -134,16 +134,19 @@ export function buildSanitizedAppConfigSnapshot(input: AppConfigExportInput) {
       firestoreDatabaseId: input.cloudSync.firestoreDatabaseId || null,
       authSecretsIncluded: false,
     },
-    environmentSettings: {
-      mode: env.mode || import.meta.env?.MODE || 'production',
-      baseUrl: env.baseUrl || import.meta.env?.BASE_URL || './',
-      isDev: Boolean(env.isDev ?? import.meta.env?.DEV ?? false),
-      isProd: Boolean(env.isProd ?? import.meta.env?.PROD ?? true),
-      locale: resolvedLocale,
-      timezone: resolvedTz,
-      online: resolvedOnline,
-      serverApiKeysIncluded: false,
-    },
+    environmentSettings: (() => {
+      const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> }).env;
+      return {
+        mode: env.mode || String(metaEnv?.MODE || 'production'),
+        baseUrl: env.baseUrl || String(metaEnv?.BASE_URL || './'),
+        isDev: Boolean(env.isDev ?? metaEnv?.DEV ?? false),
+        isProd: Boolean(env.isProd ?? metaEnv?.PROD ?? true),
+        locale: resolvedLocale,
+        timezone: resolvedTz,
+        online: resolvedOnline,
+        serverApiKeysIncluded: false,
+      };
+    })(),
     apiRateLimitPolicy: input.rateLimitPolicy || {
       status: 'UNAVAILABLE_OFFLINE_OR_STATIC',
       note: 'Server-side /api/rate-limit-status enforces per-client burst and daily UTC quotas.',

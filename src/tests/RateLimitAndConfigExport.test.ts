@@ -124,7 +124,7 @@ describe('Sanitized App Configuration JSON Export', () => {
           id: 'wh-1',
           name: 'SOC Hook',
           officerRole: 'CISO',
-          provider: 'GENERIC_WEBHOOK',
+          provider: 'CUSTOM_SIEM',
           url: 'https://soc.example.org/hook?secret=xyz',
           enabled: true,
           severityTrigger: 'CRITICAL_ONLY',

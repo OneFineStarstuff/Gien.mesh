@@ -110,7 +110,7 @@ export function formatFirebaseAuthError(error: unknown): { code: string; message
   };
 }
 
-async function probeAuthEndpointReachable(timeoutMs = 3000): Promise<boolean> {
+export async function probeAuthEndpointReachable(timeoutMs = 3000): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
   if (typeof fetch !== 'function') return true;
 

@@ -1,9 +1,9 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import {
-  ScenarioSimulationConfig,
-  ScenarioSimulationOutcome,
-  ScenarioAiRecommendation,
   buildDeterministicScenarioRecommendation,
+  type ScenarioSimulationConfig,
+  type ScenarioSimulationOutcome,
+  type ScenarioAiRecommendation,
 } from '../utils/scenarioPlannerEngine.ts';
 
 export interface RegulatoryFrictionPoint {
@@ -598,3 +598,151 @@ export function getSynthesizedRegulatoryFriction(persona: string, timestamp: str
     activePersona: persona
   };
 }
+
+export interface ServerKeyVerificationResult {
+  configured: boolean;
+  verified: boolean;
+  mode: 'STATUS_ONLY' | 'LIVE_VERIFICATION';
+  status: 'VERIFIED' | 'CONFIGURED_UNCHECKED' | 'NOT_CONFIGURED' | 'QUOTA_COOLDOWN' | 'VERIFICATION_FAILED';
+  model: string;
+  latencyMs: number;
+  cooldownActive: boolean;
+  cooldownRemainingSec: number;
+  message: string;
+  checkedAtUtc: string;
+}
+
+/**
+ * Checks or tests the server-side GEMINI_API_KEY without ever accepting, logging,
+ * or returning the credential value itself.
+ */
+export async function verifyServerGeminiKey(options?: {
+  runLiveTest?: boolean;
+}): Promise<ServerKeyVerificationResult> {
+  const startedAt = Date.now();
+  const checkedAtUtc = new Date(startedAt).toISOString();
+  const apiKey = (process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim();
+  const runLiveTest = Boolean(options?.runLiveTest);
+  const cooldownRemainingMs = Math.max(0, geminiQuotaCooldownUntil - Date.now());
+  const cooldownActive = cooldownRemainingMs > 0;
+  const cooldownRemainingSec = Math.ceil(cooldownRemainingMs / 1000);
+  const model = 'gemini-4-hydrogen';
+
+  if (!apiKey) {
+    return {
+      configured: false,
+      verified: false,
+      mode: runLiveTest ? 'LIVE_VERIFICATION' : 'STATUS_ONLY',
+      status: 'NOT_CONFIGURED',
+      model,
+      latencyMs: Date.now() - startedAt,
+      cooldownActive,
+      cooldownRemainingSec,
+      message:
+        'No server-side GEMINI_API_KEY is configured in environment variables. Set GEMINI_API_KEY in server Secrets or .env and restart the server.',
+      checkedAtUtc,
+    };
+  }
+
+  if (cooldownActive) {
+    return {
+      configured: true,
+      verified: false,
+      mode: runLiveTest ? 'LIVE_VERIFICATION' : 'STATUS_ONLY',
+      status: 'QUOTA_COOLDOWN',
+      model,
+      latencyMs: Date.now() - startedAt,
+      cooldownActive: true,
+      cooldownRemainingSec,
+      message: `Server GEMINI_API_KEY is configured, but the upstream quota circuit breaker is cooling down (${cooldownRemainingSec}s remaining).`,
+      checkedAtUtc,
+    };
+  }
+
+  if (!runLiveTest) {
+    return {
+      configured: true,
+      verified: false,
+      mode: 'STATUS_ONLY',
+      status: 'CONFIGURED_UNCHECKED',
+      model,
+      latencyMs: Date.now() - startedAt,
+      cooldownActive: false,
+      cooldownRemainingSec: 0,
+      message:
+        'Server-side GEMINI_API_KEY is present in the runtime environment. Run a live verification test to confirm upstream API connectivity.',
+      checkedAtUtc,
+    };
+  }
+
+  try {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('timeout')), 8000)
+    );
+
+    const generatePromise = ai.models.generateContent({
+      model,
+      contents: 'Reply with OK',
+    });
+
+    const response = await Promise.race([generatePromise, timeoutPromise]);
+    const ok = Boolean(response.text && response.text.trim().length > 0);
+    return {
+      configured: true,
+      verified: ok,
+      mode: 'LIVE_VERIFICATION',
+      status: ok ? 'VERIFIED' : 'VERIFICATION_FAILED',
+      model,
+      latencyMs: Date.now() - startedAt,
+      cooldownActive: false,
+      cooldownRemainingSec: 0,
+      message: ok
+        ? 'Server-side GEMINI_API_KEY passed live verification against the Gemini API.'
+        : 'Upstream API responded without verification output.',
+      checkedAtUtc,
+    };
+  } catch (err: unknown) {
+    if (isQuotaOrRateLimitError(err)) {
+      geminiQuotaCooldownUntil = Date.now() + 5 * 60 * 1000;
+      return {
+        configured: true,
+        verified: false,
+        mode: 'LIVE_VERIFICATION',
+        status: 'QUOTA_COOLDOWN',
+        model,
+        latencyMs: Date.now() - startedAt,
+        cooldownActive: true,
+        cooldownRemainingSec: 300,
+        message: 'Upstream API returned a quota/rate-limit response; 5-minute circuit breaker activated.',
+        checkedAtUtc,
+      };
+    }
+
+    const msg = err instanceof Error && err.message === 'timeout'
+      ? 'Server verification request timed out after 8 seconds.'
+      : 'Server-side GEMINI_API_KEY verification failed. Confirm the key is valid and active in server Secrets.';
+
+    return {
+      configured: true,
+      verified: false,
+      mode: 'LIVE_VERIFICATION',
+      status: 'VERIFICATION_FAILED',
+      model,
+      latencyMs: Date.now() - startedAt,
+      cooldownActive: false,
+      cooldownRemainingSec: 0,
+      message: msg,
+      checkedAtUtc,
+    };
+  }
+}
+

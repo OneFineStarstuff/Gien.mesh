@@ -50,7 +50,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Pin,
-  PinOff
+  PinOff,
+  KeyRound
 } from 'lucide-react';
 import { GlobalGovSearch } from '../common/GlobalGovSearch.tsx';
 import { GlobalRiskIndexTooltipOverlay } from '../common/GlobalRiskIndexTooltip.tsx';
@@ -71,6 +72,7 @@ import { AppShellRiskTickerBar } from '../common/AppShellRiskTickerBar.tsx';
 import { GlobalThresholdAlertBanner } from '../common/GlobalThresholdAlertBanner.tsx';
 import { ExportNotificationToast } from '../common/ExportNotificationToast.tsx';
 import { ExportDataModal } from '../common/ExportDataModal.tsx';
+import { ApiKeySettingsModal } from '../common/ApiKeySettingsModal.tsx';
 import { BreachToOscalPipelineDrawer } from '../common/BreachToOscalPipelineDrawer.tsx';
 import { ScannerAlertToast } from '../compliance/ScannerAlertToast.tsx';
 import { useVoiceCommands } from '../../hooks/useVoiceCommands.ts';
@@ -150,6 +152,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
   const [emergencyStopOpen, setEmergencyStopOpen] = useState(false);
   const [personaModalOpen, setPersonaModalOpen] = useState(false);
+  const [apiKeyModalOpen, setApiKeyModalOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [utilitiesMenuOpen, setUtilitiesMenuOpen] = useState(false);
   const utilitiesMenuRef = useRef<HTMLDivElement | null>(null);
@@ -708,6 +711,19 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               )}
             </button>
 
+            {/* 5b. Server-Side AI Key Verification & Quota Settings */}
+            <button
+              type="button"
+              data-testid="header-api-key-settings-btn"
+              onClick={() => setApiKeyModalOpen(true)}
+              aria-label="Open Server-Side AI Key Verification Settings"
+              title="Server-Side AI Key Verification & Rate-Limit Quota Settings"
+              className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-800 text-gray-300 hover:text-cyan-300 border border-gray-800 hover:border-cyan-500/40 text-xs font-mono transition-colors shrink-0"
+            >
+              <KeyRound size={13} className="text-cyan-400" />
+              <span className="hidden xl:inline">AI Key</span>
+            </button>
+
             {/* 6. Compact Categorized Supervisory Utilities Menu */}
             <div className="relative" ref={utilitiesMenuRef}>
               <button
@@ -1068,6 +1084,18 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                       <Sliders size={12} className="text-cyan-400" />
                       <span>Export App Config &amp; Env (JSON)</span>
                     </button>
+                    <button
+                      type="button"
+                      data-testid="utilities-api-key-settings-btn"
+                      onClick={() => {
+                        setUtilitiesMenuOpen(false);
+                        setApiKeyModalOpen(true);
+                      }}
+                      className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-600/15 hover:bg-indigo-600/30 text-indigo-200 border border-indigo-500/40 text-[11px] font-semibold"
+                    >
+                      <KeyRound size={12} className="text-indigo-400" />
+                      <span>Server AI Key Verification &amp; Quotas</span>
+                    </button>
                   </div>
                 </div>
               )}
@@ -1301,6 +1329,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
       {/* Global Archival Export Data Modal */}
       <ExportDataModal />
+
+      {/* Server-Side AI Key Verification & Quota Settings Modal */}
+      <ApiKeySettingsModal
+        isOpen={apiKeyModalOpen}
+        onClose={() => setApiKeyModalOpen(false)}
+      />
 
       {/* Compliance Scanner Real-Time Regression & Violation Toast Alerts */}
       <ScannerAlertToast />

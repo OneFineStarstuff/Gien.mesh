@@ -1,4 +1,4 @@
-import { RiskIndexItem, AutonomousAgent } from '../types/index.ts';
+import type { RiskIndexItem, AutonomousAgent } from '../types/index.ts';
 import { defaultDeterministicRng, createSeededRng, hashSeedString } from './prng.ts';
 
 export interface PqcLedgerTelemetry {

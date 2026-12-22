@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { X, Download, FileJson, FileSpreadsheet, CheckCircle2, Archive, Settings } from 'lucide-react';
+import { X, Download, FileJson, FileSpreadsheet, CheckCircle2, Archive, Settings, FileCheck2 } from 'lucide-react';
 import { useGovernance } from '../../context/GovernanceContext.tsx';
 import { CONTROL_DOMAINS, SUPERVISORY_FILING_REF } from '../../data/mockData.ts';
 import {
@@ -7,6 +7,7 @@ import {
   fetchServerRateLimitPolicy,
   triggerAppConfigJsonDownload,
 } from '../../utils/appConfigExport.ts';
+import { exportRegulatorSignoffPdfDossier } from '../../utils/regulatorSignoffPdfDossier.ts';
 
 type SnapshotSectionKey =
   | 'riskIndices'
@@ -43,6 +44,7 @@ export const ExportDataModal: React.FC = () => {
     webhookEndpoints,
     cloudUserUid,
     cloudSyncStatus,
+    regulatoryAuditLog,
   } = useGovernance();
 
   const [format, setFormat] = useState<'JSON' | 'CSV'>('JSON');
@@ -286,6 +288,23 @@ export const ExportDataModal: React.FC = () => {
     }
   };
 
+  const handleExportSignoffPdf = () => {
+    const { filename } = exportRegulatorSignoffPdfDossier({
+      filingRef: SUPERVISORY_FILING_REF,
+      state,
+      riskIndices: liveRiskIndices,
+      agents: liveAgents,
+      crossSectorRisks,
+      regulatoryAuditLog,
+      stakeholderActivityLog,
+      pqcBlockHeight: pqcLedgerTelemetry.blockHeight,
+      pqcLedgerMerkleRoot: pqcLedgerTelemetry.merkleRoot,
+      pqcIntegrityPct: pqcLedgerTelemetry.integrityPct,
+      simulationMode,
+    });
+    triggerExportToast('Regulator Sign-Off Dossier', 'PDF', filename);
+  };
+
   const sectionItems: { key: SnapshotSectionKey; label: string; count: string }[] = [
     { key: 'riskIndices', label: 'Systemic Risk Indices (12 Axes)', count: `${liveRiskIndices.length} records` },
     { key: 'agents', label: 'Autonomous Supervisory Agents', count: `${liveAgents.length} agents` },
@@ -445,6 +464,16 @@ export const ExportDataModal: React.FC = () => {
             >
               <Settings size={13} />
               <span>{exportingConfig ? 'Exporting…' : 'Export Config (JSON)'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportSignoffPdf}
+              data-testid="export-signoff-pdf-btn"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 border border-emerald-500/40 text-xs font-mono font-semibold transition-colors whitespace-nowrap"
+              title="Download official full-page Regulator Sign-Off PDF dossier bundling risk indices, audit logs, and Merkle hashes"
+            >
+              <FileCheck2 size={13} />
+              <span>Sign-Off PDF</span>
             </button>
             <button
               type="button"

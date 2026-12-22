@@ -18,6 +18,8 @@ import { Sgr028ArtifactSelector } from '../components/submission/Sgr028ArtifactS
 import { XmlBundledDispatchPanel } from '../components/submission/XmlBundledDispatchPanel.tsx';
 import { RegulatoryFormatExporter } from '../components/submission/RegulatoryFormatExporter.tsx';
 import { Oscal123AutomatedExporter } from '../components/submission/Oscal123AutomatedExporter.tsx';
+import { WebhookIntegrationTab } from '../components/submission/WebhookIntegrationTab.tsx';
+import { exportRegulatorSignoffPdfDossier } from '../utils/regulatorSignoffPdfDossier.ts';
 import {
   buildOscal123CryptographicDossier,
   downloadOscal123Dossier,
@@ -62,7 +64,9 @@ import {
   Search,
   Database,
   AlertTriangle,
-  Fingerprint
+  Fingerprint,
+  Webhook,
+  FileCheck2
 } from 'lucide-react';
 
 export interface ColdStorageArchiveBundle {
@@ -242,6 +246,12 @@ export const SubmissionPackagesPage: React.FC = () => {
     state,
     personaMetadata,
     liveRiskIndices,
+    liveAgents,
+    crossSectorRisks,
+    regulatoryAuditLog,
+    stakeholderActivityLog,
+    pqcLedgerTelemetry,
+    simulationMode,
     triggerExportToast,
     oscal123Report,
     setBreachPipelineOpen,
@@ -382,7 +392,7 @@ export const SubmissionPackagesPage: React.FC = () => {
   };
 
   // Navigation Tabs: BUILDER vs AUDIT_LOG vs COLD_STORAGE
-  const [activeTab, setActiveTab] = useState<'BUILDER' | 'AUDIT_LOG' | 'COLD_STORAGE'>('BUILDER');
+  const [activeTab, setActiveTab] = useState<'BUILDER' | 'AUDIT_LOG' | 'COLD_STORAGE' | 'WEBHOOKS'>('BUILDER');
 
   // Cold Storage 90-Day Archive States
   const [coldStorageBundles, setColdStorageBundles] = useState<ColdStorageArchiveBundle[]>(INITIAL_COLD_STORAGE_BUNDLES);
@@ -743,6 +753,34 @@ export const SubmissionPackagesPage: React.FC = () => {
             <span>Breach → OSCAL Workflow</span>
           </button>
           <button
+            type="button"
+            data-testid="submission-export-signoff-pdf-btn"
+            onClick={() => {
+              const { filename } = exportRegulatorSignoffPdfDossier({
+                filingRef,
+                state,
+                riskIndices: liveRiskIndices,
+                agents: liveAgents,
+                crossSectorRisks,
+                regulatoryAuditLog,
+                stakeholderActivityLog,
+                pqcBlockHeight: pqcLedgerTelemetry.blockHeight,
+                pqcLedgerMerkleRoot: pqcLedgerTelemetry.merkleRoot,
+                pqcIntegrityPct: pqcLedgerTelemetry.integrityPct,
+                simulationMode,
+                signatoryTitle: activePersona?.delegateName
+                  ? `${activePersona.delegateName} — ${ROLES_CONFIG[state.role]?.name || state.role}`
+                  : ROLES_CONFIG[state.role]?.name,
+              });
+              triggerExportToast('Regulator Sign-Off PDF Dossier', 'PDF', filename);
+            }}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 border border-emerald-500/45 text-xs font-mono font-bold transition-all shadow-sm whitespace-nowrap"
+            title="Generate downloadable multi-page A4 Regulator Sign-Off PDF bundling risk indices, audit logs, and Merkle hashes"
+          >
+            <FileCheck2 size={14} className="text-emerald-400" />
+            <span>Sign-Off PDF Dossier</span>
+          </button>
+          <button
             onClick={handlePrintPdf}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-850 text-gray-200 border border-gray-700 text-xs font-mono font-bold transition-all shadow-sm"
             title="Download view as PDF via browser print dialog using existing print styles and configured watermark"
@@ -796,6 +834,20 @@ export const SubmissionPackagesPage: React.FC = () => {
             <span className="px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-[10px]">
               {coldStorageBundles.length} Volumes
             </span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="tab-webhooks"
+            onClick={() => setActiveTab('WEBHOOKS')}
+            className={`px-4 py-2 rounded-lg flex items-center gap-2 font-bold transition-all ${
+              activeTab === 'WEBHOOKS'
+                ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/20'
+                : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            <Webhook size={14} />
+            <span>Webhook Integrations</span>
           </button>
         </div>
 
@@ -2064,6 +2116,13 @@ export const SubmissionPackagesPage: React.FC = () => {
           </div>
         </div>
       </div>
+    </div>
+  )}
+
+  {/* WEBHOOK INTEGRATIONS MANAGEMENT TAB */}
+  {activeTab === 'WEBHOOKS' && (
+    <div className="no-print">
+      <WebhookIntegrationTab />
     </div>
   )}
 
