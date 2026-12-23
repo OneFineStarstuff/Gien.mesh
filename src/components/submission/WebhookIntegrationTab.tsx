@@ -9,6 +9,8 @@ import {
   Trash2,
   Webhook,
   XCircle,
+  KeyRound,
+  ShieldCheck,
 } from 'lucide-react';
 import { useGovernance } from '../../context/GovernanceContext.tsx';
 import {
@@ -16,6 +18,15 @@ import {
   WebhookSeverityTrigger,
 } from '../../utils/webhookDispatcher.ts';
 import { sanitizeExportWebhookUrl } from '../../utils/appConfigExport.ts';
+import {
+  WebhookTestEventType,
+  buildWebhookTestPayload,
+  computeHmacSha256Hex,
+  buildCanonicalSignedMessage,
+  verifyWebhookHmacSignature,
+  type HmacVerificationResult,
+} from '../../utils/webhookHmacVerifier.ts';
+import { seededHex } from '../../utils/prng.ts';
 
 export const WebhookIntegrationTab: React.FC = () => {
   const {
@@ -27,6 +38,7 @@ export const WebhookIntegrationTab: React.FC = () => {
     fireTestWebhook,
     clearWebhookDispatchLog,
     triggerExportToast,
+    awardGovernanceActivity,
   } = useGovernance();
 
   const [name, setName] = useState('');
@@ -41,6 +53,46 @@ export const WebhookIntegrationTab: React.FC = () => {
   const [dispatching, setDispatching] = useState(false);
   const [logFilter, setLogFilter] = useState<'ALL' | 'DELIVERED' | 'FAILED'>('ALL');
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
+
+  // Interactive Test Payload Builder & HMAC-SHA256 Verifier state (ephemeral, never persisted)
+  const [builderEndpointId, setBuilderEndpointId] = useState<string>(
+    () => webhookEndpoints[0]?.id || ''
+  );
+  const [builderEventType, setBuilderEventType] = useState<WebhookTestEventType>(
+    'SYSTEMIC_RISK_THRESHOLD_BREACH'
+  );
+  const [builderSeverity, setBuilderSeverity] = useState<'CRITICAL' | 'WARNING'>('CRITICAL');
+  const [builderRiskId, setBuilderRiskId] = useState('S_sys');
+  const [builderMeasured, setBuilderMeasured] = useState('0.382');
+  const [builderThreshold, setBuilderThreshold] = useState('0.350');
+  const [builderSummary, setBuilderSummary] = useState(
+    'Composite systemic risk breached statutory monitoring ceiling during supervisory drill.'
+  );
+  const [builderTimestamp, setBuilderTimestamp] = useState(() => new Date().toISOString());
+  const [builderPayloadJson, setBuilderPayloadJson] = useState(() =>
+    JSON.stringify(
+      buildWebhookTestPayload({
+        eventType: 'SYSTEMIC_RISK_THRESHOLD_BREACH',
+        provider: webhookEndpoints[0]?.provider || 'CUSTOM_SIEM',
+        endpointName: webhookEndpoints[0]?.name || 'Sandbox Target',
+        severity: 'CRITICAL',
+        riskId: 'S_sys',
+        measuredValue: '0.382',
+        thresholdLimit: '0.350',
+        summaryMessage:
+          'Composite systemic risk breached statutory monitoring ceiling during supervisory drill.',
+        signingKeyId: webhookEndpoints[0]?.signingKeyId || 'ML-DSA-65-KEY-01',
+        timestampUtc: new Date().toISOString(),
+      }),
+      null,
+      2
+    )
+  );
+  const [hmacTestSecret, setHmacTestSecret] = useState(
+    () => `sandbox-${seededHex(12, 'gien-hmac-test-seed')}`
+  );
+  const [signatureToVerify, setSignatureToVerify] = useState('');
+  const [hmacResult, setHmacResult] = useState<HmacVerificationResult | null>(null);
 
   const stats = useMemo(() => {
     const active = webhookEndpoints.filter(ep => ep.enabled).length;
@@ -117,6 +169,90 @@ export const WebhookIntegrationTab: React.FC = () => {
     a.remove();
     URL.revokeObjectURL(href);
     triggerExportToast('Webhook Integrations Config', 'JSON', filename);
+  };
+
+  const selectedBuilderEndpoint =
+    webhookEndpoints.find(ep => ep.id === builderEndpointId) || webhookEndpoints[0];
+
+  const handleRegenerateBuilderPayload = () => {
+    const ts = new Date().toISOString();
+    setBuilderTimestamp(ts);
+    const built = buildWebhookTestPayload({
+      eventType: builderEventType,
+      provider: selectedBuilderEndpoint?.provider || 'CUSTOM_SIEM',
+      endpointName: selectedBuilderEndpoint?.name || 'Sandbox Target',
+      severity: builderSeverity,
+      riskId: builderRiskId,
+      measuredValue: builderMeasured,
+      thresholdLimit: builderThreshold,
+      summaryMessage: builderSummary,
+      signingKeyId: selectedBuilderEndpoint?.signingKeyId || 'ML-DSA-65-KEY-01',
+      timestampUtc: ts,
+    });
+    const json = JSON.stringify(built, null, 2);
+    setBuilderPayloadJson(json);
+    setHmacResult(null);
+  };
+
+  const handleSignBuilderPayload = () => {
+    try {
+      JSON.parse(builderPayloadJson);
+    } catch {
+      setHmacResult({
+        valid: false,
+        expectedSignatureHex: '',
+        expectedHeader: '',
+        providedSignatureHex: '',
+        canonicalSignedMessage: '',
+        reason: 'Payload JSON is invalid. Fix JSON syntax before signing.',
+      });
+      return;
+    }
+    const canonical = buildCanonicalSignedMessage(builderTimestamp.trim(), builderPayloadJson);
+    const hex = computeHmacSha256Hex(hmacTestSecret, canonical);
+    const header = `sha256=${hex}`;
+    setSignatureToVerify(header);
+    setHmacResult({
+      valid: true,
+      expectedSignatureHex: hex,
+      expectedHeader: header,
+      providedSignatureHex: hex,
+      canonicalSignedMessage: canonical,
+      reason: 'Generated RFC 2104 HMAC-SHA256 signature header. Try editing the JSON body or signature to test tamper detection.',
+    });
+  };
+
+  const handleVerifyBuilderSignature = () => {
+    const res = verifyWebhookHmacSignature({
+      secret: hmacTestSecret,
+      timestampUtc: builderTimestamp,
+      rawJsonBody: builderPayloadJson,
+      providedHeaderOrHex: signatureToVerify,
+    });
+    setHmacResult(res);
+    if (res.valid) {
+      awardGovernanceActivity({
+        id: 'ACT_WEBHOOK_HMAC_VERIFIED',
+        category: 'GOVERNANCE_REVIEW',
+        label: 'Verified webhook payload HMAC-SHA256 signature',
+        points: 50,
+      });
+    }
+  };
+
+  const handleDispatchCraftedPayload = async () => {
+    setDispatching(true);
+    try {
+      const records = await fireTestWebhook();
+      setNotice(
+        `HMAC test verification completed (${
+          hmacResult?.valid ? 'VALID SIGNATURE' : 'UNVERIFIED'
+        }). Dispatched ${records.length} sandbox alert receipt(s).`
+      );
+      window.setTimeout(() => setNotice(null), 4500);
+    } finally {
+      setDispatching(false);
+    }
   };
 
   return (
@@ -470,6 +606,252 @@ export const WebhookIntegrationTab: React.FC = () => {
                   </div>
                 );
               })
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Interactive Test Payload Builder & HMAC-SHA256 Signature Verifier */}
+      <div
+        data-testid="webhook-hmac-verifier-panel"
+        className="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-4 font-mono text-xs"
+      >
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-gray-800 pb-3">
+          <div className="flex items-start gap-2.5">
+            <div className="p-2 rounded-xl bg-indigo-500/15 border border-indigo-500/35 text-indigo-400 shrink-0">
+              <KeyRound size={18} />
+            </div>
+            <div>
+              <h3 className="text-sm sm:text-base font-bold text-white font-sans tracking-tight">
+                Interactive Test Payload Builder &amp; HMAC-SHA256 Verifier
+              </h3>
+              <p className="text-xs text-gray-400 font-sans mt-0.5">
+                Build a synthetic webhook alert, compute its <code className="text-cyan-300">X-GIEN-HMAC-SHA256</code> header, and verify tamper resistance before dispatching live events. Ephemeral test secret is never persisted.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleRegenerateBuilderPayload}
+              data-testid="webhook-builder-build-btn"
+              className="px-3 py-1.5 rounded-lg bg-gray-950 hover:bg-gray-800 text-gray-200 border border-gray-700 transition-colors"
+            >
+              Build JSON Payload
+            </button>
+            <button
+              type="button"
+              onClick={handleSignBuilderPayload}
+              data-testid="webhook-hmac-sign-btn"
+              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition-colors"
+            >
+              Sign HMAC-SHA256
+            </button>
+            <button
+              type="button"
+              onClick={handleVerifyBuilderSignature}
+              data-testid="webhook-hmac-verify-btn"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition-colors"
+            >
+              <ShieldCheck size={13} />
+              <span>Verify Signature</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+          {/* Left: Payload Config Controls */}
+          <div className="xl:col-span-5 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="wh-build-endpoint" className="text-[10px] text-gray-400 uppercase block mb-1">
+                  Target Endpoint
+                </label>
+                <select
+                  id="wh-build-endpoint"
+                  value={builderEndpointId}
+                  onChange={e => setBuilderEndpointId(e.target.value)}
+                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-2.5 py-2 text-white focus:outline-none focus:border-cyan-500"
+                >
+                  {webhookEndpoints.map(ep => (
+                    <option key={ep.id} value={ep.id}>
+                      {ep.name} ({ep.provider})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="wh-build-event" className="text-[10px] text-gray-400 uppercase block mb-1">
+                  Event Type
+                </label>
+                <select
+                  id="wh-build-event"
+                  value={builderEventType}
+                  onChange={e => setBuilderEventType(e.target.value as WebhookTestEventType)}
+                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-2.5 py-2 text-white focus:outline-none focus:border-cyan-500"
+                >
+                  <option value="SYSTEMIC_RISK_THRESHOLD_BREACH">Systemic Risk Breach</option>
+                  <option value="AGENT_DRIFT_CONTAINMENT">Agent Drift Containment</option>
+                  <option value="COMPLIANCE_MATRIX_ALERT">Compliance Matrix Alert</option>
+                  <option value="PQC_LEDGER_ANOMALY">PQC Ledger Anomaly</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5">
+              <div>
+                <label htmlFor="wh-build-sev" className="text-[10px] text-gray-400 uppercase block mb-1">
+                  Severity
+                </label>
+                <select
+                  id="wh-build-sev"
+                  value={builderSeverity}
+                  onChange={e => setBuilderSeverity(e.target.value as 'CRITICAL' | 'WARNING')}
+                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-2 py-2 text-white focus:outline-none focus:border-cyan-500"
+                >
+                  <option value="CRITICAL">CRITICAL</option>
+                  <option value="WARNING">WARNING</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="wh-build-risk" className="text-[10px] text-gray-400 uppercase block mb-1">
+                  Risk ID
+                </label>
+                <input
+                  id="wh-build-risk"
+                  type="text"
+                  value={builderRiskId}
+                  onChange={e => setBuilderRiskId(e.target.value)}
+                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-2 py-2 text-white focus:outline-none focus:border-cyan-500"
+                />
+              </div>
+              <div>
+                <label htmlFor="wh-build-measured" className="text-[10px] text-gray-400 uppercase block mb-1">
+                  Value / Limit
+                </label>
+                <div className="flex items-center gap-1">
+                  <input
+                    id="wh-build-measured"
+                    type="text"
+                    value={builderMeasured}
+                    onChange={e => setBuilderMeasured(e.target.value)}
+                    aria-label="Measured value"
+                    className="w-1/2 bg-gray-950 border border-gray-700 rounded-lg px-1.5 py-2 text-white focus:outline-none focus:border-cyan-500"
+                  />
+                  <input
+                    type="text"
+                    value={builderThreshold}
+                    onChange={e => setBuilderThreshold(e.target.value)}
+                    aria-label="Threshold limit"
+                    className="w-1/2 bg-gray-950 border border-gray-700 rounded-lg px-1.5 py-2 text-white focus:outline-none focus:border-cyan-500"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="wh-build-summary" className="text-[10px] text-gray-400 uppercase block mb-1">
+                Alert Summary Message
+              </label>
+              <input
+                id="wh-build-summary"
+                type="text"
+                value={builderSummary}
+                onChange={e => setBuilderSummary(e.target.value)}
+                className="w-full bg-gray-950 border border-gray-700 rounded-lg px-2.5 py-2 text-white focus:outline-none focus:border-cyan-500"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="wh-hmac-secret" className="text-[10px] text-gray-400 uppercase block mb-1">
+                Ephemeral Sandbox HMAC Test Secret (Not Stored)
+              </label>
+              <input
+                id="wh-hmac-secret"
+                data-testid="webhook-hmac-secret-input"
+                type="text"
+                value={hmacTestSecret}
+                onChange={e => {
+                  setHmacTestSecret(e.target.value);
+                  setHmacResult(null);
+                }}
+                autoComplete="off"
+                className="w-full bg-gray-950 border border-gray-700 rounded-lg px-2.5 py-2 text-amber-300 focus:outline-none focus:border-amber-500"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="wh-hmac-header" className="text-[10px] text-gray-400 uppercase block mb-1">
+                Signature Header to Verify (X-GIEN-HMAC-SHA256)
+              </label>
+              <input
+                id="wh-hmac-header"
+                data-testid="webhook-hmac-signature-input"
+                type="text"
+                value={signatureToVerify}
+                onChange={e => setSignatureToVerify(e.target.value)}
+                placeholder="Click Sign HMAC-SHA256 or paste sha256=..."
+                className="w-full bg-gray-950 border border-gray-700 rounded-lg px-2.5 py-2 text-cyan-300 focus:outline-none focus:border-cyan-500"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleDispatchCraftedPayload()}
+              disabled={dispatching}
+              data-testid="webhook-builder-dispatch-btn"
+              className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white font-bold transition-colors"
+            >
+              <Send size={13} />
+              <span>Dispatch Verified Test Event</span>
+            </button>
+          </div>
+
+          {/* Right: Canonical Editable JSON + Verification Status */}
+          <div className="xl:col-span-7 flex flex-col space-y-3">
+            <div className="flex items-center justify-between text-[10px] text-gray-400 uppercase">
+              <span>Canonical JSON Body (Edit to Test Tamper Detection)</span>
+              <span className="tabular-nums text-gray-300">Timestamp: {builderTimestamp}</span>
+            </div>
+            <textarea
+              data-testid="webhook-builder-json-textarea"
+              value={builderPayloadJson}
+              onChange={e => {
+                setBuilderPayloadJson(e.target.value);
+                setHmacResult(null);
+              }}
+              rows={12}
+              spellCheck={false}
+              className="w-full flex-1 bg-black border border-gray-800 rounded-xl p-3 text-[11px] text-emerald-300 leading-relaxed focus:outline-none focus:border-indigo-500 resize-y"
+            />
+
+            {hmacResult && (
+              <div
+                data-testid="webhook-hmac-result"
+                className={`p-3 rounded-xl border text-xs space-y-1 ${
+                  hmacResult.valid
+                    ? 'bg-emerald-950/40 border-emerald-500/45 text-emerald-200'
+                    : 'bg-red-950/40 border-red-500/45 text-red-200'
+                }`}
+              >
+                <div className="flex items-center gap-2 font-bold">
+                  {hmacResult.valid ? (
+                    <CheckCircle2 size={15} className="text-emerald-400 shrink-0" />
+                  ) : (
+                    <XCircle size={15} className="text-red-400 shrink-0" />
+                  )}
+                  <span>
+                    {hmacResult.valid ? 'SIGNATURE VALID (HMAC-SHA256 MATCH)' : 'SIGNATURE MISMATCH / INVALID'}
+                  </span>
+                </div>
+                <p className="text-[11px] font-sans opacity-90">{hmacResult.reason}</p>
+                {hmacResult.expectedHeader && (
+                  <p className="text-[10px] break-all opacity-80">
+                    Expected Header: {hmacResult.expectedHeader}
+                  </p>
+                )}
+              </div>
             )}
           </div>
         </div>

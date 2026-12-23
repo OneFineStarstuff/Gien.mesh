@@ -73,7 +73,7 @@ import {
 } from 'lucide-react';
 
 export const ComplianceMatrixPage: React.FC = () => {
-  const { triggerExportToast, logRegulatoryInteraction } = useGovernance();
+  const { triggerExportToast, logRegulatoryInteraction, awardGovernanceActivity } = useGovernance();
   const [complianceTab, setComplianceTab] = useState<'MATRIX' | 'ROADMAP' | 'CITATIONS' | 'SCANNER' | 'OSCAL123_SCANNER' | 'VALIDATOR' | 'SIMULATOR' | 'AUDIT_LOG' | 'EXPORTER'>('MATRIX');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedDomainFilter, setSelectedDomainFilter] = useState<string>('ALL');
@@ -260,6 +260,12 @@ export const ComplianceMatrixPage: React.FC = () => {
     URL.revokeObjectURL(url);
     setExportNotice(true);
     triggerExportToast('OSCAL 1.1.2 Assessment Results', 'OSCAL', filename);
+    awardGovernanceActivity({
+      id: 'ACT_COMPLIANCE_MATRIX_VERIFY',
+      category: 'COMPLIANCE_VERIFIED',
+      label: 'Verified Compliance Matrix & exported OSCAL assessment',
+      points: 100,
+    });
     logRegulatoryInteraction({
       source: 'COMPLIANCE_MATRIX',
       action: 'MATRIX_EXPORT',
@@ -362,6 +368,12 @@ export const ComplianceMatrixPage: React.FC = () => {
     });
     setPdfExportNotice(true);
     triggerExportToast('Supervisory Compliance Dossier', 'PDF', filename);
+    awardGovernanceActivity({
+      id: 'ACT_COMPLIANCE_MATRIX_VERIFY',
+      category: 'COMPLIANCE_VERIFIED',
+      label: 'Verified Compliance Matrix & exported supervisory PDF dossier',
+      points: 100,
+    });
     logRegulatoryInteraction({
       source: 'COMPLIANCE_MATRIX',
       action: 'MATRIX_EXPORT',

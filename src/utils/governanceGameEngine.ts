@@ -26,10 +26,19 @@ export interface GovernanceSecretItem {
   revealBrief: string;
 }
 
+export type GameScoreEventKind =
+  | 'CORRECT_CHOICE'
+  | 'INCORRECT_CHOICE'
+  | 'SECRET_DISCOVERED'
+  | 'GOVERNANCE_REVIEW'
+  | 'COMPLIANCE_VERIFIED'
+  | 'SIMULATION_COMPLETED'
+  | 'RESET';
+
 export interface GameScoreEvent {
   id: string;
   timestampUtc: string;
-  kind: 'CORRECT_CHOICE' | 'INCORRECT_CHOICE' | 'SECRET_DISCOVERED' | 'RESET';
+  kind: GameScoreEventKind;
   pointsDelta: number;
   totalAfter: number;
   label: string;
@@ -44,6 +53,7 @@ export interface GameScoreState {
   answeredQuestionIds: string[];
   correctQuestionIds: string[];
   discoveredSecretIds: string[];
+  completedActivityIds?: string[];
   eventLog: GameScoreEvent[];
 }
 
@@ -260,6 +270,7 @@ export function createInitialGameState(): GameScoreState {
     answeredQuestionIds: [],
     correctQuestionIds: [],
     discoveredSecretIds: [],
+    completedActivityIds: [],
     eventLog: [],
   };
 }
@@ -434,6 +445,132 @@ export function resetGameState(nowIso = new Date().toISOString()): GameScoreStat
   return fresh;
 }
 
+export type GovernanceActivityCategory =
+  | 'GOVERNANCE_REVIEW'
+  | 'COMPLIANCE_VERIFIED'
+  | 'SIMULATION_COMPLETED';
+
+export interface GovernanceActivityMilestone {
+  id: string;
+  category: GovernanceActivityCategory;
+  label: string;
+  points: number;
+}
+
+export const GOVERNANCE_ACTIVITY_MILESTONES: GovernanceActivityMilestone[] = [
+  {
+    id: 'ACT_DIAGNOSTICS_EVIDENCE_EXPORT',
+    category: 'GOVERNANCE_REVIEW',
+    label: 'Export signed System Diagnostics JSON evidence bundle',
+    points: 50,
+  },
+  {
+    id: 'ACT_DASHBOARD_PDF_DOSSIER',
+    category: 'GOVERNANCE_REVIEW',
+    label: 'Complete executive Security & Compliance PDF assessment',
+    points: 75,
+  },
+  {
+    id: 'ACT_SCANNER_PDF_DOSSIER',
+    category: 'GOVERNANCE_REVIEW',
+    label: 'Export formatted Scanner Security & Compliance PDF dossier',
+    points: 75,
+  },
+  {
+    id: 'ACT_COMPLIANCE_MATRIX_VERIFY',
+    category: 'COMPLIANCE_VERIFIED',
+    label: 'Verify compliance control matrix status or export evidence',
+    points: 100,
+  },
+  {
+    id: 'ACT_SCENARIO_SIMULATION_RUN',
+    category: 'SIMULATION_COMPLETED',
+    label: 'Successfully run a governance transition simulation scenario',
+    points: 100,
+  },
+  {
+    id: 'ACT_WEBHOOK_HMAC_VERIFIED',
+    category: 'GOVERNANCE_REVIEW',
+    label: 'Verify a webhook payload using HMAC-SHA256 signature verification',
+    points: 50,
+  },
+];
+
+export const MAX_SCORE_CAP = 5000;
+
+export function applyGovernanceActivityScore(
+  state: GameScoreState,
+  input: {
+    id: string;
+    category: GovernanceActivityCategory;
+    label: string;
+    points: number;
+  },
+  nowIso = new Date().toISOString()
+): { nextState: GameScoreState; newlyAwarded: boolean; pointsAwarded: number } {
+  const existing = Array.isArray(state.completedActivityIds) ? state.completedActivityIds : [];
+  if (existing.includes(input.id)) {
+    return { nextState: state, newlyAwarded: false, pointsAwarded: 0 };
+  }
+
+  const safePoints = Math.max(0, Math.min(500, Math.round(input.points)));
+  const nextScore = Math.min(MAX_SCORE_CAP, state.score + safePoints);
+  const actualDelta = nextScore - state.score;
+
+  const event: GameScoreEvent = {
+    id: nextSequenceToken('GACT'),
+    timestampUtc: nowIso.slice(11, 19) + ' UTC',
+    kind: input.category,
+    pointsDelta: actualDelta,
+    totalAfter: nextScore,
+    label: `${input.label} (+${actualDelta} pts)`,
+  };
+
+  return {
+    newlyAwarded: actualDelta > 0,
+    pointsAwarded: actualDelta,
+    nextState: {
+      ...state,
+      score: nextScore,
+      completedActivityIds: [...existing, input.id],
+      eventLog: [event, ...state.eventLog].slice(0, 40),
+    },
+  };
+}
+
+export function computeScoreBreakdown(state: GameScoreState): {
+  governanceReviewPoints: number;
+  complianceVerifiedPoints: number;
+  simulationPoints: number;
+  challengeAndSecretPoints: number;
+  completedActivitiesCount: number;
+} {
+  let governanceReviewPoints = 0;
+  let complianceVerifiedPoints = 0;
+  let simulationPoints = 0;
+  let challengeAndSecretPoints = 0;
+
+  for (const ev of state.eventLog) {
+    if (ev.pointsDelta <= 0) continue;
+    if (ev.kind === 'GOVERNANCE_REVIEW') governanceReviewPoints += ev.pointsDelta;
+    else if (ev.kind === 'COMPLIANCE_VERIFIED') complianceVerifiedPoints += ev.pointsDelta;
+    else if (ev.kind === 'SIMULATION_COMPLETED') simulationPoints += ev.pointsDelta;
+    else if (ev.kind === 'CORRECT_CHOICE' || ev.kind === 'SECRET_DISCOVERED') {
+      challengeAndSecretPoints += ev.pointsDelta;
+    }
+  }
+
+  return {
+    governanceReviewPoints,
+    complianceVerifiedPoints,
+    simulationPoints,
+    challengeAndSecretPoints,
+    completedActivitiesCount: Array.isArray(state.completedActivityIds)
+      ? state.completedActivityIds.length
+      : 0,
+  };
+}
+
 export function loadGameScoreState(): GameScoreState {
   if (typeof localStorage === 'undefined') return createInitialGameState();
   try {
@@ -447,6 +584,7 @@ export function loadGameScoreState(): GameScoreState {
       answeredQuestionIds: Array.isArray(parsed.answeredQuestionIds) ? parsed.answeredQuestionIds : [],
       correctQuestionIds: Array.isArray(parsed.correctQuestionIds) ? parsed.correctQuestionIds : [],
       discoveredSecretIds: Array.isArray(parsed.discoveredSecretIds) ? parsed.discoveredSecretIds : [],
+      completedActivityIds: Array.isArray(parsed.completedActivityIds) ? parsed.completedActivityIds : [],
       eventLog: Array.isArray(parsed.eventLog) ? parsed.eventLog : [],
     };
   } catch {

@@ -91,7 +91,8 @@ export const DashboardPage: React.FC = () => {
     alertHistory,
     oscal123Report,
     logRegulatoryInteraction,
-    triggerExportToast
+    triggerExportToast,
+    awardGovernanceActivity,
   } = useGovernance();
   const navigate = useNavigate();
   const [operationalOpen, setOperationalOpen] = useState(true);
@@ -162,6 +163,12 @@ export const DashboardPage: React.FC = () => {
       target: filename,
       outcome: payload.postureMetrics.criticalDeviations > 0 ? 'WARNING' : 'PASSED',
       summary: `Exported regulatory compliance PDF briefing dossier (${payload.postureMetrics.overallSecurityPosturePct}% composite posture).`,
+    });
+    awardGovernanceActivity({
+      id: 'ACT_DASHBOARD_PDF_DOSSIER',
+      category: 'GOVERNANCE_REVIEW',
+      label: 'Completed executive Security & Compliance PDF assessment',
+      points: 75,
     });
     triggerExportToast('Regulatory Compliance PDF Dossier', 'PDF', filename);
   };

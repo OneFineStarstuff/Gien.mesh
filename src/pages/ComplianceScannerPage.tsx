@@ -36,6 +36,7 @@ export const ComplianceScannerPage: React.FC = () => {
     triggerExportToast,
     regulatoryAuditLog,
     logRegulatoryInteraction,
+    awardGovernanceActivity,
   } = useGovernance();
 
   const [activeTab, setActiveTab] = useState<'SCANNER' | 'AUDIT_LOG'>('SCANNER');
@@ -74,6 +75,12 @@ export const ComplianceScannerPage: React.FC = () => {
       target: filename,
       outcome: payload.postureMetrics.criticalDeviations > 0 ? 'WARNING' : 'PASSED',
       summary: `Exported formatted Security & Compliance Assessment PDF Dossier (${payload.postureMetrics.overallSecurityPosturePct}% composite posture, ${payload.actionPlan.length} priority action items).`,
+    });
+    awardGovernanceActivity({
+      id: 'ACT_SCANNER_PDF_DOSSIER',
+      category: 'GOVERNANCE_REVIEW',
+      label: 'Exported formatted Scanner Security & Compliance PDF dossier',
+      points: 75,
     });
     triggerExportToast('Security & Compliance Assessment PDF Dossier', 'PDF', filename);
   };

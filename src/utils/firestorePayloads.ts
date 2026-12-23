@@ -229,6 +229,9 @@ export function mergeCloudAndLocalGameScore(
       answeredQuestionIds: answered,
       correctQuestionIds: correct,
       discoveredSecretIds: secrets,
+      completedActivityIds: Array.isArray(local.completedActivityIds)
+        ? local.completedActivityIds
+        : [],
       eventLog: local.eventLog,
     };
   }

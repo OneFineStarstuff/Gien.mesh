@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   XCircle,
   Database,
+  FileJson,
 } from 'lucide-react';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import { useGovernance } from '../../context/GovernanceContext.tsx';
@@ -31,6 +32,7 @@ import {
   getCapturedErrors,
   subscribeErrorLogs,
 } from '../../utils/errorLogger.ts';
+import { exportDiagnosticsEvidenceJson } from '../../utils/diagnosticsEvidenceExporter.ts';
 
 type ServiceHealthState = 'UNCHECKED' | 'CHECKING' | 'ONLINE' | 'DEGRADED' | 'OFFLINE';
 
@@ -94,8 +96,10 @@ const INITIAL_DEEP_CHECKS: DeepServiceCheck[] = [
 
 export const SystemDiagnostics: React.FC<{ className?: string }> = ({ className = '' }) => {
   const {
+    state,
     isStreaming,
     streamingSpeed,
+    streamTransportMode,
     isPollingEnabled,
     isPollingFetching,
     pollCount,
@@ -104,6 +108,8 @@ export const SystemDiagnostics: React.FC<{ className?: string }> = ({ className 
     pqcLedgerTelemetry,
     liveRiskIndices,
     liveAgents,
+    triggerExportToast,
+    awardGovernanceActivity,
   } = useGovernance();
 
   const [isOnline, setIsOnline] = useState<boolean>(() =>
@@ -115,6 +121,7 @@ export const SystemDiagnostics: React.FC<{ className?: string }> = ({ className 
   const [crashHistoryOpen, setCrashHistoryOpen] = useState(false);
   const [deepChecks, setDeepChecks] = useState<DeepServiceCheck[]>(INITIAL_DEEP_CHECKS);
   const [runningDeepCheck, setRunningDeepCheck] = useState(false);
+  const [exportingEvidence, setExportingEvidence] = useState(false);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -183,6 +190,44 @@ export const SystemDiagnostics: React.FC<{ className?: string }> = ({ className 
       setMeasuredProbeMs(elapsed);
       setProbeCount(c => c + 1);
     });
+  };
+
+  const handleExportSignedEvidence = async () => {
+    setExportingEvidence(true);
+    try {
+      const { filename } = await exportDiagnosticsEvidenceJson({
+        meshStatus: diagnostics.meshStatus,
+        isOnline,
+        isStreaming,
+        streamingSpeedMs: streamingSpeed,
+        streamTransportMode,
+        isPollingEnabled,
+        pollCount,
+        currentLatencyMs: diagnostics.currentLatency,
+        p95LatencyMs: diagnostics.p95Latency,
+        eventsPerSec: diagnostics.eventsPerSec,
+        throughputKbps: diagnostics.throughputKbps,
+        txProofRate: diagnostics.txProofRate,
+        lastTickTimestamp,
+        lastPollTimestamp,
+        pqcLedgerTelemetry,
+        riskIndices: liveRiskIndices,
+        agents: liveAgents,
+        deepChecks,
+        crashLogs,
+        auditorRole: state.role,
+        governancePhase: state.phase,
+      });
+      awardGovernanceActivity({
+        id: 'ACT_DIAGNOSTICS_EVIDENCE_EXPORT',
+        category: 'GOVERNANCE_REVIEW',
+        label: 'Exported signed Diagnostics JSON evidence bundle',
+        points: 50,
+      });
+      triggerExportToast('Signed Health & Diagnostics Evidence Bundle', 'JSON', filename);
+    } finally {
+      setExportingEvidence(false);
+    }
   };
 
   const handleRunDeepConnectivityChecks = async () => {
@@ -478,6 +523,17 @@ export const SystemDiagnostics: React.FC<{ className?: string }> = ({ className 
             <RefreshCw size={13} />
             <span>Run Latency Probe</span>
           </button>
+          <button
+            type="button"
+            onClick={() => void handleExportSignedEvidence()}
+            disabled={exportingEvidence}
+            data-testid="diagnostics-export-signed-json-btn"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-mono font-semibold transition-colors whitespace-nowrap shrink-0"
+            title="Export System Health & Diagnostics report as a signed SHA-256 + Merkle JSON evidence bundle for auditors"
+          >
+            <FileJson size={13} />
+            <span>{exportingEvidence ? 'Signing...' : 'Export Signed JSON'}</span>
+          </button>
         </div>
       </div>
 
@@ -508,7 +564,9 @@ export const SystemDiagnostics: React.FC<{ className?: string }> = ({ className 
             <div className="flex justify-between">
               <span>Telemetry Stream:</span>
               <span className={isStreaming ? 'text-emerald-300' : 'text-amber-300'}>
-                {isStreaming ? `${(streamingSpeed / 1000).toFixed(1)}s cadence` : 'PAUSED'}
+                {isStreaming
+                  ? `${streamTransportMode === 'SSE_LIVE' ? 'SSE LIVE' : 'LOCAL SIM'} · ${(streamingSpeed / 1000).toFixed(1)}s`
+                  : 'PAUSED'}
               </span>
             </div>
             <div className="flex justify-between">

@@ -100,6 +100,12 @@ export function resolveRateLimitConfigFromEnv(
         maxRequestsPerWindow: scale(10, windowMultiplier),
         dailyQuota: scale(100, dailyMultiplier),
       },
+      '/api/telemetry-stream': {
+        endpoint: '/api/telemetry-stream',
+        windowMs: defaultWindowMs,
+        maxRequestsPerWindow: scale(20, windowMultiplier),
+        dailyQuota: scale(500, dailyMultiplier),
+      },
     },
   };
 }

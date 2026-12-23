@@ -21,8 +21,10 @@ import {
 import { useGovernance } from '../context/GovernanceContext.tsx';
 import { useRealTimeNotification } from '../components/common/RealTimeNotificationService.tsx';
 import {
+  GOVERNANCE_ACTIVITY_MILESTONES,
   GOVERNANCE_CHALLENGES,
   GOVERNANCE_SECRETS,
+  computeScoreBreakdown,
   getOperatorRank,
 } from '../utils/governanceGameEngine.ts';
 
@@ -53,6 +55,10 @@ export const GovernanceGamePage: React.FC = () => {
 
   const rank = getOperatorRank(gameScoreState.score);
   const progressPct = Math.min(100, Math.round((gameScoreState.score / rank.nextMilestone) * 100));
+  const breakdown = computeScoreBreakdown(gameScoreState);
+  const completedIds = Array.isArray(gameScoreState.completedActivityIds)
+    ? gameScoreState.completedActivityIds
+    : [];
 
   const handleSelectOption = (questionId: string, optionId: string) => {
     setSelectedOptions(prev => ({ ...prev, [questionId]: optionId }));
@@ -225,6 +231,51 @@ export const GovernanceGamePage: React.FC = () => {
                 style={{ width: `${progressPct}%` }}
               />
             </div>
+          </div>
+        </div>
+
+        {/* Governance Workflow Score Breakdown (Reviews, Compliance Verifications, Simulations) */}
+        <div
+          data-testid="game-activity-milestones"
+          className="pt-3 border-t border-gray-800 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+            <span className="font-bold text-gray-200 uppercase tracking-wider">
+              Governance Activity Milestones ({completedIds.length} / {GOVERNANCE_ACTIVITY_MILESTONES.length})
+            </span>
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-gray-400">
+              <span>Reviews: <strong className="text-emerald-300 tabular-nums">{breakdown.governanceReviewPoints} pts</strong></span>
+              <span>Compliance: <strong className="text-indigo-300 tabular-nums">{breakdown.complianceVerifiedPoints} pts</strong></span>
+              <span>Simulations: <strong className="text-cyan-300 tabular-nums">{breakdown.simulationPoints} pts</strong></span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 font-mono text-[11px]">
+            {GOVERNANCE_ACTIVITY_MILESTONES.map(ms => {
+              const done = completedIds.includes(ms.id);
+              return (
+                <div
+                  key={ms.id}
+                  data-testid={`activity-milestone-${ms.id}`}
+                  className={`p-2.5 rounded-lg border flex items-start justify-between gap-2 ${
+                    done
+                      ? 'bg-emerald-950/30 border-emerald-500/40 text-emerald-200'
+                      : 'bg-gray-950 border-gray-800 text-gray-300'
+                  }`}
+                >
+                  <div className="flex items-start gap-2 min-w-0">
+                    <CheckCircle2
+                      size={13}
+                      className={`shrink-0 mt-0.5 ${done ? 'text-emerald-400' : 'text-gray-600'}`}
+                    />
+                    <span className="font-sans leading-snug">{ms.label}</span>
+                  </div>
+                  <span className={`shrink-0 font-bold tabular-nums ${done ? 'text-emerald-300' : 'text-amber-300'}`}>
+                    +{ms.points}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>

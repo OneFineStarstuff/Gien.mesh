@@ -84,7 +84,9 @@ import {
 } from '../utils/webhookDispatcher.ts';
 import {
   GameScoreState,
+  GovernanceActivityCategory,
   applyChoiceAnswer,
+  applyGovernanceActivityScore,
   applySecretDiscovery,
   resetGameState,
   loadGameScoreState,
@@ -159,6 +161,7 @@ interface GovernanceContextType {
   crossSectorRisks: CrossSectorRisk[];
   pqcLedgerTelemetry: PqcLedgerTelemetry;
   lastTickTimestamp: string;
+  streamTransportMode: 'SSE_LIVE' | 'LOCAL_SIMULATION' | 'PAUSED';
 
   // Command palette
   commandPaletteOpen: boolean;
@@ -334,6 +337,12 @@ interface GovernanceContextType {
   discoverGameSecret: (
     secretId: string
   ) => { newlyDiscovered: boolean; pointsAwarded: number; codename?: string };
+  awardGovernanceActivity: (input: {
+    id: string;
+    category: GovernanceActivityCategory;
+    label: string;
+    points: number;
+  }) => { newlyAwarded: boolean; pointsAwarded: number };
   resetGameScore: () => void;
 
   // VoiceCommand History Drawer & Execution Audit Log
@@ -1158,6 +1167,7 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [crossSectorRisks, setCrossSectorRisks] = useState<CrossSectorRisk[]>(INITIAL_CROSS_SECTOR_RISKS);
   const [pqcLedgerTelemetry, setPqcLedgerTelemetry] = useState<PqcLedgerTelemetry>(INITIAL_PQC_LEDGER_TELEMETRY);
   const [lastTickTimestamp, setLastTickTimestamp] = useState<string>(new Date().toISOString().slice(11, 19) + ' UTC');
+  const [streamTransportMode, setStreamTransportMode] = useState<'SSE_LIVE' | 'LOCAL_SIMULATION' | 'PAUSED'>('LOCAL_SIMULATION');
 
   // Shared Aggregated Compliance Scanner State (OSCAL 1.1.2 + OSCAL 1.2.3)
   const [oscalScanSummary, setOscalScanSummary] = useState<OscalScanSummary>(() =>
@@ -1576,25 +1586,121 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setLiveRiskIndices(prev => applyTrajectoryVelocitySurge(prev));
   };
 
-  // Real-time data simulation service (TelemetryService) updating S_sys, p(doom), drift, sector risks, and PQC ledger telemetry
+  // Real-time data streaming: connects to /api/telemetry-stream SSE when available,
+  // with seamless deterministic TelemetryService fallback when paused, offline, or in static preview.
   useEffect(() => {
-    if (!isStreaming) return;
+    if (!isStreaming) {
+      setStreamTransportMode('PAUSED');
+      return;
+    }
+
+    let sseActive = false;
+    let eventSource: EventSource | null = null;
+
+    if (typeof EventSource === 'function') {
+      try {
+        eventSource = new EventSource('/api/telemetry-stream');
+        eventSource.addEventListener('open', () => {
+          if (!isMountedRef.current) return;
+          sseActive = true;
+          setStreamTransportMode('SSE_LIVE');
+        });
+        eventSource.addEventListener('telemetry', (evt: MessageEvent) => {
+          if (!isMountedRef.current) return;
+          if (typeof document !== 'undefined' && document.hidden) return;
+          try {
+            const payload = JSON.parse(String(evt.data || '{}')) as {
+              timestampUtc?: string;
+              metrics?: Partial<Record<'s_sys' | 'g_sri' | 'c_sri' | 'p_doom' | 'delta_drift', number>>;
+              integrity?: {
+                blockHeight?: number;
+                integrityPct?: number;
+                txCountLastBlock?: number;
+                pqcSignatureValid?: boolean;
+              };
+            };
+            sseActive = true;
+            setStreamTransportMode('SSE_LIVE');
+            if (payload.timestampUtc) setLastTickTimestamp(payload.timestampUtc);
+            if (payload.metrics) {
+              const m = payload.metrics;
+              setLiveRiskIndices(prev =>
+                prev.map(idx => {
+                  const key = idx.id as keyof typeof m;
+                  const nextVal = m[key];
+                  if (typeof nextVal !== 'number' || !Number.isFinite(nextVal)) return idx;
+                  const nextStatus =
+                    nextVal >= idx.threshold
+                      ? 'CRITICAL'
+                      : nextVal >= idx.threshold * 0.85
+                      ? 'ELEVATED'
+                      : 'NOMINAL';
+                  return {
+                    ...idx,
+                    value: nextVal,
+                    trend: [...idx.trend.slice(1), nextVal],
+                    status: nextStatus,
+                  };
+                })
+              );
+            }
+            if (payload.integrity && !pqcLedgerLockedRef.current) {
+              const integ = payload.integrity;
+              setPqcLedgerTelemetry(prev => ({
+                ...prev,
+                blockHeight:
+                  typeof integ.blockHeight === 'number' ? integ.blockHeight : prev.blockHeight + 1,
+                integrityPct:
+                  typeof integ.integrityPct === 'number' ? integ.integrityPct : prev.integrityPct,
+                txCountLastBlock:
+                  typeof integ.txCountLastBlock === 'number'
+                    ? integ.txCountLastBlock
+                    : prev.txCountLastBlock,
+                pqcSignatureValid:
+                  typeof integ.pqcSignatureValid === 'boolean'
+                    ? integ.pqcSignatureValid
+                    : prev.pqcSignatureValid,
+                lastSealUtc: payload.timestampUtc || prev.lastSealUtc,
+              }));
+            }
+          } catch {
+            // ignore malformed SSE chunk
+          }
+        });
+        eventSource.addEventListener('error', () => {
+          if (!isMountedRef.current) return;
+          sseActive = false;
+          setStreamTransportMode('LOCAL_SIMULATION');
+        });
+      } catch {
+        setStreamTransportMode('LOCAL_SIMULATION');
+      }
+    } else {
+      setStreamTransportMode('LOCAL_SIMULATION');
+    }
 
     const service = new TelemetryService(streamingSpeed);
     service.start((nowStr) => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      setLastTickTimestamp(nowStr);
-      setLiveRiskIndices(prev => stepRiskIndices(prev));
       if (!agentDriftHaltedRef.current) {
         setLiveAgents(prev => stepAutonomousAgents(prev));
       }
       setCrossSectorRisks(prev => stepCrossSectorRisks(prev));
-      if (!pqcLedgerLockedRef.current) {
-        setPqcLedgerTelemetry(prev => stepPqcLedgerTelemetry(prev));
+      if (!sseActive) {
+        setLastTickTimestamp(nowStr);
+        setLiveRiskIndices(prev => stepRiskIndices(prev));
+        if (!pqcLedgerLockedRef.current) {
+          setPqcLedgerTelemetry(prev => stepPqcLedgerTelemetry(prev));
+        }
       }
     }, streamingSpeed);
 
-    return () => service.stop();
+    return () => {
+      service.stop();
+      if (eventSource) {
+        eventSource.close();
+      }
+    };
   }, [isStreaming, streamingSpeed]);
 
   const haltAutonomousAgentDrift = useCallback(
@@ -2211,6 +2317,30 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     };
   }, []);
 
+  const awardGovernanceActivity = useCallback(
+    (input: {
+      id: string;
+      category: GovernanceActivityCategory;
+      label: string;
+      points: number;
+    }) => {
+      const outcome = applyGovernanceActivityScore(gameScoreRef.current, input);
+      if (outcome.newlyAwarded) {
+        gameScoreRef.current = outcome.nextState;
+        setGameScoreState(outcome.nextState);
+        saveGameScoreState(outcome.nextState);
+        if (cloudUserUidRef.current) {
+          void saveGameScoreToCloud(cloudUserUidRef.current, outcome.nextState);
+        }
+      }
+      return {
+        newlyAwarded: outcome.newlyAwarded,
+        pointsAwarded: outcome.pointsAwarded,
+      };
+    },
+    []
+  );
+
   const resetGameScore = useCallback(() => {
     const fresh = resetGameState();
     gameScoreRef.current = fresh;
@@ -2313,6 +2443,7 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         crossSectorRisks,
         pqcLedgerTelemetry,
         lastTickTimestamp,
+        streamTransportMode,
         commandPaletteOpen,
         setCommandPaletteOpen,
         preferences,
@@ -2419,6 +2550,7 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         gameScoreState,
         submitGameChoice,
         discoverGameSecret,
+        awardGovernanceActivity,
         resetGameScore,
         voiceCommandHistory,
         voiceHistoryDrawerOpen,

@@ -421,5 +421,58 @@ html.light-theme .bg-red-600 * {
   color: #ffffff !important;
 }
 
+/* High-visibility light-theme polish for translucent status badges & subtle dividers */
+html.light-theme .bg-emerald-500\/15,
+html.light-theme .bg-emerald-500\/20 {
+  background-color: #d1fae5 !important;
+}
+
+html.light-theme .bg-cyan-500\/10,
+html.light-theme .bg-cyan-500\/15,
+html.light-theme .bg-cyan-500\/20 {
+  background-color: #cffafe !important;
+}
+
+html.light-theme .bg-indigo-500\/15,
+html.light-theme .bg-indigo-500\/20,
+html.light-theme .bg-indigo-500\/30 {
+  background-color: #e0e7ff !important;
+}
+
+html.light-theme .bg-amber-500\/15,
+html.light-theme .bg-amber-500\/20 {
+  background-color: #fef3c7 !important;
+}
+
+html.light-theme .bg-red-500\/15,
+html.light-theme .bg-red-500\/20 {
+  background-color: #fee2e2 !important;
+}
+
+html.light-theme .bg-purple-500\/15,
+html.light-theme .bg-purple-500\/20 {
+  background-color: #ede9fe !important;
+}
+
+html.light-theme .border-gray-800\/70,
+html.light-theme .border-gray-800\/60,
+html.light-theme .border-gray-800\/50 {
+  border-color: #cbd5e1 !important;
+}
+
+html.light-theme .hover\:bg-gray-800:hover,
+html.light-theme .hover\:bg-gray-850:hover,
+html.light-theme .hover\:bg-gray-900\/60:hover {
+  background-color: #e2e8f0 !important;
+}
+
+html.light-theme .text-gray-600 {
+  color: #475569 !important;
+}
+
+html.light-theme code {
+  color: #0e7490;
+}
+
 
 

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useGovernance } from '../context/GovernanceContext.tsx';
 import { TaggedDocument } from '../components/common/TaggedDocument.tsx';
 import { StatusBadge } from '../components/common/StatusBadge.tsx';
 import { TransitionRiskSvgChart } from '../components/charts/TransitionRiskSvgChart.tsx';
@@ -31,6 +32,7 @@ import {
 type SimulationResult = ScenarioSimulationOutcome;
 
 export const ScenarioPlannerPage: React.FC = () => {
+  const { awardGovernanceActivity } = useGovernance();
   const [scenarioType, setScenarioType] = useState<string>('PHASE_TRANSITION');
   const [sourcePhase, setSourcePhase] = useState<string>('VI-δ');
   const [targetPhase, setTargetPhase] = useState<string>('VII');
@@ -169,6 +171,12 @@ export const ScenarioPlannerPage: React.FC = () => {
       setResults(outcome);
       setAiRecommendation(baselineRecommendation);
       setSimulating(false);
+      awardGovernanceActivity({
+        id: 'ACT_SCENARIO_SIMULATION_RUN',
+        category: 'SIMULATION_COMPLETED',
+        label: `Completed ${scenarioType.replace(/_/g, ' ')} simulation scenario`,
+        points: 100,
+      });
 
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
       abortControllerRef.current = controller;

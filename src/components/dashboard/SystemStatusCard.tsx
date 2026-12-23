@@ -8,7 +8,8 @@ import {
 } from '../../utils/systemHealthScore.ts';
 
 export const SystemStatusCard: React.FC<{ className?: string }> = ({ className = '' }) => {
-  const { liveRiskIndices, pqcLedgerTelemetry, isStreaming, streamingSpeed } = useGovernance();
+  const { liveRiskIndices, pqcLedgerTelemetry, isStreaming, streamingSpeed, streamTransportMode } =
+    useGovernance();
 
   const fallbackMetrics = {
     sSys: liveRiskIndices.find(i => i.id === 's_sys')?.value ?? 0.242,
@@ -98,6 +99,22 @@ export const SystemStatusCard: React.FC<{ className?: string }> = ({ className =
                 className={`text-[10px] font-mono px-2 py-0.5 rounded border font-bold ${statusTone.badge}`}
               >
                 {health.status}
+              </span>
+              <span
+                data-testid="system-status-stream-badge"
+                className={`text-[10px] font-mono px-2 py-0.5 rounded border font-bold ${
+                  streamTransportMode === 'SSE_LIVE'
+                    ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35'
+                    : streamTransportMode === 'LOCAL_SIMULATION'
+                    ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/35'
+                    : 'bg-gray-800 text-gray-300 border-gray-700'
+                }`}
+              >
+                {streamTransportMode === 'SSE_LIVE'
+                  ? 'SSE STREAM LIVE'
+                  : streamTransportMode === 'LOCAL_SIMULATION'
+                  ? 'LOCAL SIM STREAM'
+                  : 'STREAM PAUSED'}
               </span>
             </div>
             <p className="text-xs font-mono text-gray-400 mt-0.5">
